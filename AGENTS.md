@@ -173,6 +173,6 @@ When fulfilling tasks in this repository, agents must adhere to the following wo
    - Verify cancellation propagation when creating async tasks.
 4. **Format & Verify**:
    - Run `make lint` / `swiftformat .` after making code modifications.
-   - Verify code compiles and passes tests when environment permissions allow.
+   - Do Not Run test suites unless told to. 
 5. **Preserve Documentation**:
    - Keep existing inline comments, docstrings, and architectural markdown files up to date when modifying behavior.
