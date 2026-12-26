@@ -86,12 +86,6 @@ struct ImmersivePlayerView: View {
     @State private var dockingRegionEntity: Entity?
     /// Cached `DockingRegionComponent` retained for restoring after scene dismissal.
     @State private var savedDockingRegionComponent: DockingRegionComponent?
-    /// Last seat distance applied so duplicate `update` passes do not restart animations.
-    @State private var lastAppliedSeatPosition: TheaterSeatPosition?
-    /// Last seat height applied so duplicate `update` passes do not restart animations.
-    @State private var lastAppliedSeatHeight: TheaterSeatHeight?
-    /// Last video aspect ratio applied so unrelated `update` passes do not cancel animations.
-    @State private var lastAppliedAspectRatio: CGFloat?
     /// Horizontal X and back-plane Z center of the docked video region.
     @State private var dockBaseCenter: SIMD3<Float> = Self.defaultDockCenter
     /// RealityKit dome entity displaying stereoscopic SBS video.
@@ -160,20 +154,6 @@ struct ImmersivePlayerView: View {
         } update: { _, attachments in
             let mode = appModel.activePlayerViewModel?.projectionMode ?? .flat2D
             updateVisibility(for: mode, attachments: attachments)
-            let position = appModel.theaterSeatPosition
-            let height = appModel.theaterSeatHeight
-            let aspectRatio = appModel.activePlayerViewModel?.videoAspectRatio
-            let seatChanged = lastAppliedSeatPosition != position || lastAppliedSeatHeight != height
-            let aspectChanged = lastAppliedAspectRatio != aspectRatio
-
-            if seatChanged || aspectChanged {
-                updateTheaterLayout(
-                    for: aspectRatio,
-                    position: position,
-                    height: height,
-                    animated: seatChanged
-                )
-            }
         } attachments: {
             Attachment(id: Self.controlsAttachmentID) {
                 stereoControlsBar
@@ -241,6 +221,14 @@ struct ImmersivePlayerView: View {
                 animated: true
             )
         }
+        .onChange(of: appModel.activePlayerViewModel?.videoAspectRatio) { _, newAspectRatio in
+            updateTheaterLayout(
+                for: newAspectRatio,
+                position: appModel.theaterSeatPosition,
+                height: appModel.theaterSeatHeight,
+                animated: false
+            )
+        }
         .onAppear {
             showControlsAndScheduleAutoHide()
             resetDomeTransform()
@@ -251,9 +239,6 @@ struct ImmersivePlayerView: View {
             if let dockingRegionEntity, let savedDockingRegionComponent {
                 dockingRegionEntity.components.set(savedDockingRegionComponent)
             }
-            lastAppliedSeatPosition = nil
-            lastAppliedSeatHeight = nil
-            lastAppliedAspectRatio = nil
             updateSubscription?.cancel()
             updateSubscription = nil
             stereoRenderer.detach()
@@ -559,8 +544,6 @@ struct ImmersivePlayerView: View {
             ceilingSpillEntity = ceiling
         }
 
-        lastAppliedSeatPosition = appModel.theaterSeatPosition
-        lastAppliedSeatHeight = appModel.theaterSeatHeight
         updateTheaterLayout(
             for: initialAspect,
             position: appModel.theaterSeatPosition,
@@ -585,10 +568,6 @@ struct ImmersivePlayerView: View {
         let targetDockPosition = SIMD3<Float>(dockBaseCenter.x, dockCenterY, targetZ)
         let targetFloorPosition = SIMD3<Float>(dockBaseCenter.x, floorY, targetZ)
         let targetCeilingPosition = SIMD3<Float>(dockBaseCenter.x, ceilingY, targetZ)
-
-        lastAppliedSeatPosition = position
-        lastAppliedSeatHeight = height
-        lastAppliedAspectRatio = aspectRatio
 
         var didMove = false
         didMove = moveEntity(videoDockEntity, to: targetDockPosition, animated: animated) || didMove
