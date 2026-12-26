@@ -160,6 +160,7 @@ struct PlayerView: View {
             await dismissImmersiveSpace()
         }
 
+        appModel.playerImmersionStyle = .full
         viewModel.setProjectionMode(.flat2D)
         if !appModel.isImmersiveSpacePresented {
             _ = await openImmersiveSpace(id: AppModel.playerImmersiveSpaceID)
@@ -175,8 +176,9 @@ struct PlayerView: View {
             await dismissImmersiveSpace()
         }
 
-        // Step 2: Switch projection mode first so SwiftUI dismantles `AVPlayerViewController`
-        // before the immersive space scene is requested.
+        // Step 2: Use mixed immersion so real-life surroundings remain visible behind the 180° dome,
+        // and switch projection mode first so SwiftUI dismantles `AVPlayerViewController` before opening.
+        appModel.playerImmersionStyle = .mixed
         let wasAlreadyStereo = viewModel.projectionMode.isStereoImmersive
         viewModel.setProjectionMode(mode)
 

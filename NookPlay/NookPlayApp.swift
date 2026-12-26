@@ -14,8 +14,6 @@ struct NookPlayApp: App {
     /// Shared app state injected into both the main window and immersive scene.
     @State private var appModel = AppModel()
 
-    /// The currently selected immersion style for the app's immersive playback scene.
-    @State private var immersionStyle: ImmersionStyle = .full
     /// The currently selected immersion style for website-provided immersive environments.
     @State private var webImmersionStyle: ImmersionStyle = .full
 
@@ -26,6 +24,8 @@ struct NookPlayApp: App {
     // MARK: Scenes
 
     var body: some Scene {
+        @Bindable var appModel = appModel
+
         WindowGroup(id: AppModel.mainWindowID) {
             ContentView()
                 .environment(appModel)
@@ -39,7 +39,7 @@ struct NookPlayApp: App {
             ImmersivePlayerView()
                 .environment(appModel)
         }
-        .immersionStyle(selection: $immersionStyle, in: .full)
+        .immersionStyle(selection: $appModel.playerImmersionStyle, in: .mixed, .full)
         .upperLimbVisibility(.visible)
         .persistentSystemOverlays(.visible)
 

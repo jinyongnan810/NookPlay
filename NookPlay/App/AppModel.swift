@@ -7,6 +7,7 @@
 
 import Foundation
 import Observation
+import SwiftUI
 import WebKit
 
 /// The top-level tabs shown in the main app window.
@@ -72,6 +73,8 @@ final class AppModel {
     var isPlayerPresented = false
     /// Whether the immersive playback environment is currently open.
     var isImmersiveSpacePresented = false
+    /// Immersion style for the player space (`.mixed` shows real-life surroundings in VR, `.full` hides them for Void Space).
+    var playerImmersionStyle: ImmersionStyle = .mixed
     /// Whether the primary window is currently open in the scene hierarchy.
     var isMainWindowOpen = false
     /// Whether the primary window was intentionally closed to keep stereo VR unobstructed.
