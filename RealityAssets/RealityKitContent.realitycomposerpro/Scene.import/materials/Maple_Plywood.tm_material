@@ -32,7 +32,8 @@ shader_graph: {
 				label: "PreviewSurface"
 				position: {
 					__uuid: "686b4210-de29-1413-8e04-7c2bf5cac8a0"
-					x: -2875
+					x: -788.9837646484375
+					y: -168.57168579101563
 				}
 			}
 			{
@@ -41,8 +42,8 @@ shader_graph: {
 				label: "Mix"
 				position: {
 					__uuid: "dfefc0d3-2e92-461c-af1e-8addcf6ed623"
-					x: -2625
-					y: 88
+					x: -1973
+					y: 423.702880859375
 				}
 			}
 			{
@@ -101,18 +102,8 @@ shader_graph: {
 				label: "Add"
 				position: {
 					__uuid: "800ac3eb-bbbd-361c-76df-e63c1cfcb3ca"
-					x: -1125
-					y: 96
-				}
-			}
-			{
-				__uuid: "bd57e773-b65b-93f6-143d-2db19938bd4e"
-				type: "ND_multiply_color3FA"
-				label: "Multiply"
-				position: {
-					__uuid: "d4287924-9c1c-120a-c3a0-008a512a2c39"
-					x: -875
-					y: 96
+					x: -1090.99951171875
+					y: 441.702880859375
 				}
 			}
 			{
@@ -121,8 +112,8 @@ shader_graph: {
 				label: "Swizzle_2"
 				position: {
 					__uuid: "fe283efe-d1ee-99ac-e14c-88432da1434b"
-					x: -625
-					y: 96
+					x: -1560
+					y: 397.702880859375
 				}
 			}
 			{
@@ -141,8 +132,8 @@ shader_graph: {
 				label: "Read_AttenuationUV"
 				position: {
 					__uuid: "5fb72f6f-9ae7-c7e7-cee3-1e1ca4884ab5"
-					x: -125
-					y: 96
+					x: -592
+					y: 423.702880859375
 				}
 			}
 			{
@@ -153,26 +144,6 @@ shader_graph: {
 					__uuid: "42b44b05-4468-a87d-9e6f-0d349ff74103"
 					x: 125
 					y: 96
-				}
-			}
-			{
-				__uuid: "bdf6a7cb-4448-0d6f-0883-bb9e98ce77c7"
-				type: "ND_constant_float"
-				label: "ConstantFloat"
-				position: {
-					__uuid: "14a67b39-e03c-6dd1-690b-3ede75213449"
-					x: 375
-					y: 104
-				}
-			}
-			{
-				__uuid: "273d605e-f680-7f56-b5e8-46548780655b"
-				type: "ND_mix_color3"
-				label: "Mix_1"
-				position: {
-					__uuid: "26817543-0ad3-9e2e-fcbb-96a2c19f9d57"
-					x: 625
-					y: 88
 				}
 			}
 			{
@@ -256,16 +227,6 @@ shader_graph: {
 				}
 			}
 			{
-				__uuid: "e114721b-f8ea-2022-537f-0cada413f2a2"
-				type: "ND_MTL_fma_float"
-				label: "MTLFma"
-				position: {
-					__uuid: "3599602b-af6a-e1e0-9631-f6448c221a8c"
-					x: 2875
-					y: 88
-				}
-			}
-			{
 				__uuid: "0e5a2612-b638-067d-b15d-3271bc9f6fe8"
 				type: "ND_separate4_color4"
 				label: "Separate4_1"
@@ -283,6 +244,61 @@ shader_graph: {
 					__uuid: "beedc333-a7f7-8fe7-87fe-b29e7d40cbe8"
 					x: 3375
 					y: 24
+				}
+			}
+			{
+				__uuid: "e114721b-f8ea-2022-537f-0cada413f2a2"
+				type: "ND_MTL_fma_float"
+				label: "MTLFma"
+				position: {
+					__uuid: "3599602b-af6a-e1e0-9631-f6448c221a8c"
+					x: 2409.5
+					y: -255.22453308105469
+				}
+			}
+			{
+				__uuid: "28b03d22-debd-d0e4-eafd-dcb17b339ab5"
+				type: "ND_multiply_color3"
+				position: {
+					__uuid: "5b162976-a659-6e6f-93b2-bbfa34ad05c9"
+					x: -1659.5
+					y: 584.34393310546875
+				}
+			}
+			{
+				__uuid: "567b1c07-0257-26cf-ccb0-d08dbad47137"
+				type: "ND_multiply_color3FA"
+				position: {
+					__uuid: "47defd64-18e9-305d-fa12-60cab3d6555b"
+					x: -1369.88623046875
+					y: 595.49609375
+				}
+			}
+			{
+				__uuid: "fabf53e5-5947-ac63-dcca-1e06819937cb"
+				type: "ND_constant_float"
+				position: {
+					__uuid: "99f74497-36d0-c228-900f-f20e9bcc2fc2"
+					x: -1454.1788330078125
+					y: 772.693603515625
+				}
+			}
+			{
+				__uuid: "332eb689-bbdc-f3f3-2500-4defc0e92a2b"
+				type: "ND_image_color3"
+				position: {
+					__uuid: "8228873d-399c-edfe-9882-95ef4ed49b5e"
+					x: -268
+					y: 711.86328125
+				}
+			}
+			{
+				__uuid: "8a66bc36-6c40-400c-aad4-4211f21beedd"
+				type: "ND_separate3_color3"
+				position: {
+					__uuid: "6291a8b9-5140-640a-4776-42870ecae628"
+					x: 64.089401245117188
+					y: 423.702880859375
 				}
 			}
 		]
@@ -351,13 +367,6 @@ shader_graph: {
 				to_connector_hash: "151d71c60da25aaa"
 			}
 			{
-				__uuid: "6c5376cd-8a51-77aa-a0f7-0f16f9f61831"
-				from_node: "df7a2578-ed5f-4794-5fc7-9b1c9a768460"
-				to_node: "37647f79-5c98-e54a-57f7-d7bb2959c20f"
-				from_connector_hash: "685a9889b8402b60"
-				to_connector_hash: "cb836048226639e6"
-			}
-			{
 				__uuid: "76227e74-1c74-bd16-94ec-a6d622c427d8"
 				from_node: "92749134-3e2f-65b6-11d5-e76b28f0ba00"
 				to_node: "54801eda-2b0f-6df4-0960-0dd6fdabfe93"
@@ -381,23 +390,9 @@ shader_graph: {
 			{
 				__uuid: "8f924f0d-6f21-69b0-79df-e18574483937"
 				from_node: "1525a34d-680f-15a3-02cc-3ed0876569ba"
-				to_node: "bd57e773-b65b-93f6-143d-2db19938bd4e"
-				from_connector_hash: "685a9889b8402b60"
-				to_connector_hash: "d4fced42816f7f38"
-			}
-			{
-				__uuid: "5d1eed03-7f7a-7ada-b395-aa702b08e259"
-				from_node: "bdf6a7cb-4448-0d6f-0883-bb9e98ce77c7"
-				to_node: "bd57e773-b65b-93f6-143d-2db19938bd4e"
+				to_node: "28b03d22-debd-d0e4-eafd-dcb17b339ab5"
 				from_connector_hash: "685a9889b8402b60"
 				to_connector_hash: "c5e87a34cd64a44d"
-			}
-			{
-				__uuid: "6395f490-24c8-8338-f8a1-77c8075130cf"
-				from_node: "bd57e773-b65b-93f6-143d-2db19938bd4e"
-				to_node: "55459b79-64e7-2578-a18e-71d4275065e9"
-				from_connector_hash: "685a9889b8402b60"
-				to_connector_hash: "d4fced42816f7f38"
 			}
 			{
 				__uuid: "62a77bdc-6913-444d-0e79-e8c7a2942e90"
@@ -442,27 +437,6 @@ shader_graph: {
 				to_connector_hash: "ae849a5df1caae72"
 			}
 			{
-				__uuid: "442a8913-80f2-6f30-06e6-1d08fa932883"
-				from_node: "2f1802c2-f32b-052e-d0b5-5882cf5b1e10"
-				to_node: "273d605e-f680-7f56-b5e8-46548780655b"
-				from_connector_hash: "685a9889b8402b60"
-				to_connector_hash: "81de4298aa04edf9"
-			}
-			{
-				__uuid: "67f6dda0-6ccf-26d6-cc4e-6708e5284e91"
-				from_node: "a661a406-ffee-b5a7-a18c-bd0b2ff3e744"
-				to_node: "273d605e-f680-7f56-b5e8-46548780655b"
-				from_connector_hash: "638b66e5d351549f"
-				to_connector_hash: "151d71c60da25aaa"
-			}
-			{
-				__uuid: "ea393691-fea7-11b6-3ec7-2a26cae4a17d"
-				from_node: "273d605e-f680-7f56-b5e8-46548780655b"
-				to_node: "55459b79-64e7-2578-a18e-71d4275065e9"
-				from_connector_hash: "685a9889b8402b60"
-				to_connector_hash: "c5e87a34cd64a44d"
-			}
-			{
 				__uuid: "aa467983-09ae-333d-5cd5-dcd2829580fc"
 				from_node: "55459b79-64e7-2578-a18e-71d4275065e9"
 				to_node: "37647f79-5c98-e54a-57f7-d7bb2959c20f"
@@ -505,27 +479,6 @@ shader_graph: {
 				to_connector_hash: "4b08db74701cd3c7"
 			}
 			{
-				__uuid: "262d47a7-6ea7-44f4-b0da-4a843d857155"
-				from_node: "0e5a2612-b638-067d-b15d-3271bc9f6fe8"
-				to_node: "e114721b-f8ea-2022-537f-0cada413f2a2"
-				from_connector_hash: "638b66e5d351549f"
-				to_connector_hash: "071717d2d36b6b11"
-			}
-			{
-				__uuid: "4b6ee9bb-d5bd-adf4-92e7-9ca5ab6486ff"
-				from_node: "a661a406-ffee-b5a7-a18c-bd0b2ff3e744"
-				to_node: "e114721b-f8ea-2022-537f-0cada413f2a2"
-				from_connector_hash: "638b66e5d351549f"
-				to_connector_hash: "d8788d18ba82e0b5"
-			}
-			{
-				__uuid: "63096d01-2285-e645-4c87-32d3f731bc5b"
-				from_node: "e114721b-f8ea-2022-537f-0cada413f2a2"
-				to_node: "37647f79-5c98-e54a-57f7-d7bb2959c20f"
-				from_connector_hash: "685a9889b8402b60"
-				to_connector_hash: "2bbe599c6c8fe881"
-			}
-			{
 				__uuid: "0f4e3e58-bb52-18e1-d988-f30b556c6847"
 				from_node: "36c7be02-f092-9980-4166-44416ee1d3f2"
 				to_node: "13f46f3f-328e-f07b-b5f1-59d525c9d3e2"
@@ -545,6 +498,62 @@ shader_graph: {
 				to_node: "989e1723-4e2a-fbc4-6235-74efa5b5dd06"
 				from_connector_hash: "685a9889b8402b60"
 				to_connector_hash: "c1549ebf90daa052"
+			}
+			{
+				__uuid: "63096d01-2285-e645-4c87-32d3f731bc5b"
+				from_node: "e114721b-f8ea-2022-537f-0cada413f2a2"
+				to_node: "37647f79-5c98-e54a-57f7-d7bb2959c20f"
+				from_connector_hash: "685a9889b8402b60"
+				to_connector_hash: "2bbe599c6c8fe881"
+			}
+			{
+				__uuid: "b138818f-4445-bfec-597b-33934e5f0df6"
+				from_node: "df7a2578-ed5f-4794-5fc7-9b1c9a768460"
+				to_node: "28b03d22-debd-d0e4-eafd-dcb17b339ab5"
+				from_connector_hash: "685a9889b8402b60"
+				to_connector_hash: "d4fced42816f7f38"
+			}
+			{
+				__uuid: "a322ed2d-57c2-23ba-136b-a3a5abb71b48"
+				from_node: "28b03d22-debd-d0e4-eafd-dcb17b339ab5"
+				to_node: "567b1c07-0257-26cf-ccb0-d08dbad47137"
+				from_connector_hash: "685a9889b8402b60"
+				to_connector_hash: "d4fced42816f7f38"
+			}
+			{
+				__uuid: "523b4d66-9f5d-614a-377a-5ac0578c44e1"
+				from_node: "fabf53e5-5947-ac63-dcca-1e06819937cb"
+				to_node: "567b1c07-0257-26cf-ccb0-d08dbad47137"
+				from_connector_hash: "685a9889b8402b60"
+				to_connector_hash: "c5e87a34cd64a44d"
+			}
+			{
+				__uuid: "cfc3b98f-c119-9103-f50c-f797e48e0eaf"
+				from_node: "567b1c07-0257-26cf-ccb0-d08dbad47137"
+				to_node: "55459b79-64e7-2578-a18e-71d4275065e9"
+				from_connector_hash: "685a9889b8402b60"
+				to_connector_hash: "d4fced42816f7f38"
+			}
+			{
+				__uuid: "cd097e69-d795-7619-1dda-d95b64a64174"
+				from_node: "92749134-3e2f-65b6-11d5-e76b28f0ba00"
+				to_node: "332eb689-bbdc-f3f3-2500-4defc0e92a2b"
+				from_connector_hash: "685a9889b8402b60"
+				to_connector_hash: "d6cb00e5d1493023"
+			}
+			{
+				__uuid: "92db8f09-b591-df98-c664-ca602af10d89"
+				from_node: "332eb689-bbdc-f3f3-2500-4defc0e92a2b"
+				to_node: "8a66bc36-6c40-400c-aad4-4211f21beedd"
+				from_connector_hash: "685a9889b8402b60"
+				to_connector_hash: "4b08db74701cd3c7"
+			}
+			{
+				__uuid: "d1ce5c0c-4e72-fc1b-7334-8addd0fd13bd"
+				from_node: "8a66bc36-6c40-400c-aad4-4211f21beedd"
+				to_node: "e114721b-f8ea-2022-537f-0cada413f2a2"
+				from_connector_hash: "40b857f1ebd027ef"
+				to_connector_hash: "071717d2d36b6b11"
 			}
 		]
 		data: [
@@ -623,16 +632,6 @@ shader_graph: {
 				}
 			}
 			{
-				__uuid: "8b099a33-bb38-9d7f-c681-1bd705eaa3f6"
-				to_node: "bdf6a7cb-4448-0d6f-0883-bb9e98ce77c7"
-				to_connector_hash: "920b430f38928dc9"
-				data: {
-					__type: "tm_float"
-					__uuid: "ea08af55-2ba9-6bb0-6802-f641a0d27b73"
-					float: 2
-				}
-			}
-			{
 				__uuid: "c5a797a4-c596-5f62-8eb2-2bd61a9d31dd"
 				to_node: "c08973f2-946d-1aeb-7b33-5697c87b91d7"
 				to_connector_hash: "d732cbb1d4ca1ee5"
@@ -688,22 +687,13 @@ shader_graph: {
 				}
 			}
 			{
-				__uuid: "dff4da5f-60a6-c01b-d8df-30dbc5ac5e7c"
-				to_node: "e114721b-f8ea-2022-537f-0cada413f2a2"
-				to_connector_hash: "ea8bfc7d922a2a37"
-				data: {
-					__type: "tm_float"
-					__uuid: "2b448261-e476-78d9-cd87-1d51031e5380"
-					float: 0.5
-				}
-			}
-			{
 				__uuid: "dca80076-36ae-d2b8-8227-b71a490fdf04"
 				to_node: "37647f79-5c98-e54a-57f7-d7bb2959c20f"
 				to_connector_hash: "f949ab44d6ee04e9"
 				data: {
 					__type: "tm_float"
 					__uuid: "6cda4057-2290-355b-92c5-03782f7c102e"
+					float: 0.0010000000474974513
 				}
 			}
 			{
@@ -716,6 +706,59 @@ shader_graph: {
 					name: "plywood_maple_r"
 					resource: "98ed5f2f-9551-a539-c1d9-a13b9a0d9178"
 					resource__type: "tm_texture"
+				}
+			}
+			{
+				__uuid: "dff4da5f-60a6-c01b-d8df-30dbc5ac5e7c"
+				to_node: "e114721b-f8ea-2022-537f-0cada413f2a2"
+				to_connector_hash: "ea8bfc7d922a2a37"
+				data: {
+					__type: "tm_float"
+					__uuid: "2b448261-e476-78d9-cd87-1d51031e5380"
+					float: 0.89999997615814209
+				}
+			}
+			{
+				__uuid: "8a9503b4-d321-7480-f996-77cb35e0d3b3"
+				to_node: "fabf53e5-5947-ac63-dcca-1e06819937cb"
+				to_connector_hash: "920b430f38928dc9"
+				data: {
+					__type: "tm_float"
+					__uuid: "68d70c82-5e1d-d8f8-9abe-ce06c661510e"
+					float: 2.5
+				}
+			}
+			{
+				__uuid: "12eb4b60-19a8-cdab-ab5e-7bc75e6a4a04"
+				to_node: "332eb689-bbdc-f3f3-2500-4defc0e92a2b"
+				to_connector_hash: "63d525adf27fd749"
+				data: {
+					__type: "tm_material_resource"
+					__uuid: "e063e406-2f0b-978d-e468-1802201cdc21"
+					resource: "66bcf772-28ed-a764-2cf5-c0878cad9cc4"
+					resource__type: "tm_texture"
+				}
+			}
+			{
+				__uuid: "7302630d-70f1-7cc1-4e6b-be8f2e6fbe3c"
+				to_node: "332eb689-bbdc-f3f3-2500-4defc0e92a2b"
+				to_connector_hash: "5802a475238ddcb0"
+				data: {
+					__type: "sg_enum"
+					__uuid: "a779118c-a5e2-0b07-fd98-31046b5db9de"
+					enum_type: "4ef730b38709ac8e"
+					enum_value: "clamp"
+				}
+			}
+			{
+				__uuid: "4c0dc6e3-5cca-1385-374f-b835ff2a5ed5"
+				to_node: "332eb689-bbdc-f3f3-2500-4defc0e92a2b"
+				to_connector_hash: "34461feb897815d4"
+				data: {
+					__type: "sg_enum"
+					__uuid: "b0cea8c7-b449-4f8c-f8aa-d49d4300dd9f"
+					enum_type: "4ef730b38709ac8e"
+					enum_value: "clamp"
 				}
 			}
 		]

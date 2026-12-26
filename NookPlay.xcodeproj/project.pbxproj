@@ -6,9 +6,6 @@
 	objectVersion = 77;
 	objects = {
 
-/* Begin PBXBuildFile section */
-/* End PBXBuildFile section */
-
 /* Begin PBXContainerItemProxy section */
 		3FCDD5902F6C0F0300B3E94C /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -488,9 +485,6 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
-
-/* Begin XCSwiftPackageProductDependency section */
-/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 3FCDD5752F6C0F0100B3E94C /* Project object */;
 }

@@ -18,6 +18,22 @@ struct ImmersivePlayerView: View {
 
     /// Root node name for the docked 2D theater environment.
     private static let environmentRootName = "dark-environment"
+    /// Entity name of the live light-spill floor plane inside `NookPlay.reality`.
+    private static let groundEntityName = "Ground"
+    /// Entity name assigned to the cloned live light-spill ceiling plane.
+    private static let ceilingEntityName = "Ceiling"
+    /// Entity name of the docked video region inside `NookPlay.reality`.
+    private static let videoDockEntityName = "Video_Dock"
+    /// Fixed width of the `DockingRegionComponent` bounding box in meters.
+    private static let dockingRegionWidthMeters: Float = 30
+    /// Fixed height of the `DockingRegionComponent` bounding box in meters (2.4:1 ratio).
+    private static let dockingRegionHeightMeters: Float = 12.5
+    /// Fallback center position of the docked screen if `Video_Dock` is missing.
+    private static let defaultDockCenter = SIMD3<Float>(0, 8, -22)
+    /// Floor elevation in world space, grounded beneath seated viewers.
+    private static let floorYMeters: Float = 0
+    /// Tight vertical clearance kept between the video edge and the floor/ceiling in meters.
+    private static let screenGapMeters: Float = 0.12
     /// Vertical offset placing the stereo dome origin near seated eye height.
     private static let stereoDomeHeightMeters: Float = 1.4
     /// Attachment identifier for floating VR playback controls.
@@ -56,6 +72,14 @@ struct ImmersivePlayerView: View {
     @State private var stereoRenderer = StereoVideoRenderer()
     /// RealityKit root entity holding the docked 2D environment.
     @State private var environmentRoot = Entity()
+    /// Live `Ground` entity receiving docked-video diffuse/specular light spill.
+    @State private var floorSpillEntity: Entity?
+    /// Cloned `Ground` entity mirrored onto the ceiling above the docked screen.
+    @State private var ceilingSpillEntity: Entity?
+    /// Reference to `Video_Dock` so its vertical center keeps the floor/ceiling gap tight.
+    @State private var videoDockEntity: Entity?
+    /// Horizontal X and back-plane Z center of the docked video region.
+    @State private var dockBaseCenter: SIMD3<Float> = Self.defaultDockCenter
     /// RealityKit dome entity displaying stereoscopic SBS video.
     @State private var stereoDomeEntity = ModelEntity()
     /// RealityKit frame-loop subscription driving texture updates.
@@ -89,9 +113,10 @@ struct ImmersivePlayerView: View {
 
     var body: some View {
         RealityView { content, attachments in
-            // Step 1: Load the exported RCP 3.1 2D theater environment from the app bundle.
+            // Step 1: Load `NookPlay.reality`, align `Video_Dock`, and mirror live light-spill `Ground` onto the ceiling.
             if let scene = try? await Entity(named: "NookPlay") {
                 environmentRoot.addChild(scene)
+                installTheaterSpillIfNeeded(in: scene)
             }
             content.add(environmentRoot)
 
@@ -121,6 +146,7 @@ struct ImmersivePlayerView: View {
         } update: { _, attachments in
             let mode = appModel.activePlayerViewModel?.projectionMode ?? .flat2D
             updateVisibility(for: mode, attachments: attachments)
+            updateTheaterLayout(for: appModel.activePlayerViewModel?.videoAspectRatio)
         } attachments: {
             Attachment(id: Self.controlsAttachmentID) {
                 stereoControlsBar
@@ -441,6 +467,64 @@ struct ImmersivePlayerView: View {
         Task {
             await dismissImmersiveSpace()
         }
+    }
+
+    /// Enables `Ground` at full strength and mirrors it onto the ceiling aligned to `Video_Dock`.
+    private func installTheaterSpillIfNeeded(in scene: Entity) {
+        guard floorSpillEntity == nil else {
+            return
+        }
+
+        // Step 1: Locate `Video_Dock` and lower its vertical center so the screen sits tightly above the floor.
+        let initialAspect = appModel.activePlayerViewModel?.videoAspectRatio
+        let dockNode = scene.findEntity(named: Self.videoDockEntityName)
+        let baseCenter = dockNode?.position ?? Self.defaultDockCenter
+        dockBaseCenter = baseCenter
+        videoDockEntity = dockNode
+
+        // Step 2: Keep `Ground` enabled at full opacity and clone an inverted `Ceiling` sibling.
+        if let ground = scene.findEntity(named: Self.groundEntityName),
+           let parent = ground.parent
+        {
+            ground.isEnabled = true
+            ground.components.remove(OpacityComponent.self)
+            floorSpillEntity = ground
+
+            let ceiling = ground.clone(recursive: true)
+            ceiling.name = Self.ceilingEntityName
+            ceiling.scale = ground.scale
+            ceiling.orientation = simd_quatf(angle: .pi, axis: [0, 0, 1]) * ground.orientation
+            ceiling.components.remove(OpacityComponent.self)
+            parent.addChild(ceiling)
+            ceilingSpillEntity = ceiling
+        }
+
+        updateTheaterLayout(for: initialAspect)
+    }
+
+    /// Synchronizes `Video_Dock`, floor, and ceiling vertical positions for `aspectRatio`.
+    private func updateTheaterLayout(for aspectRatio: CGFloat?) {
+        let screenHeight = fittedScreenHeight(for: aspectRatio)
+        let dockCenterY = Self.floorYMeters + Self.screenGapMeters + screenHeight / 2
+        let ceilingY = dockCenterY + screenHeight / 2 + Self.screenGapMeters
+
+        if let videoDockEntity, abs(videoDockEntity.position.y - dockCenterY) > 0.001 {
+            videoDockEntity.position = [dockBaseCenter.x, dockCenterY, dockBaseCenter.z]
+        }
+
+        if let floorSpillEntity {
+            floorSpillEntity.position = [dockBaseCenter.x, Self.floorYMeters, dockBaseCenter.z]
+        }
+
+        if let ceilingSpillEntity {
+            ceilingSpillEntity.position = [dockBaseCenter.x, ceilingY, dockBaseCenter.z]
+        }
+    }
+
+    /// Computes the aspect-fitted video height inside the fixed `2.4:1` docking region.
+    private func fittedScreenHeight(for aspectRatio: CGFloat?) -> Float {
+        let aspect = Float(max(aspectRatio ?? 16.0 / 9.0, 0.1))
+        return min(Self.dockingRegionHeightMeters, Self.dockingRegionWidthMeters / aspect)
     }
 
     /// Synchronizes entity visibility and stereo dome resources for the given mode.
