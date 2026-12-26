@@ -41,6 +41,27 @@ struct AnyPlayableMediaSource: PlayableMediaSource {
     /// Local photo-library imports use this to delete temporary copied files when
     /// the player releases the source.
     let playbackLifetime: PlaybackLifetimeResource?
+    /// Optional HTTP headers forwarded when creating `AVURLAsset` for authenticated streams.
+    let requestHeaders: [String: String]?
+
+    /// Creates a type-erased playable media source.
+    init(
+        playbackID: PlaybackItemID,
+        title: String,
+        subtitle: String?,
+        streamURL: URL,
+        accessSession: SecurityScopedAccess?,
+        playbackLifetime: PlaybackLifetimeResource?,
+        requestHeaders: [String: String]? = nil
+    ) {
+        self.playbackID = playbackID
+        self.title = title
+        self.subtitle = subtitle
+        self.streamURL = streamURL
+        self.accessSession = accessSession
+        self.playbackLifetime = playbackLifetime
+        self.requestHeaders = requestHeaders
+    }
 }
 
 /// A resource that should remain alive for the duration of a playback session.

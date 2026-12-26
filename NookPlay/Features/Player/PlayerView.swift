@@ -23,6 +23,8 @@ struct PlayerView: View {
     @Environment(\.openImmersiveSpace) private var openImmersiveSpace
     /// System action used to dismiss the app's immersive playback scene.
     @Environment(\.dismissImmersiveSpace) private var dismissImmersiveSpace
+    /// System action used to hide the primary window while stereo VR is active.
+    @Environment(\.dismissWindow) private var dismissWindow
     /// The scene phase for the current player presentation.
     @Environment(\.scenePhase) private var scenePhase
     /// The playback state and lifecycle coordinator for this screen.
@@ -68,6 +70,31 @@ struct PlayerView: View {
                     .buttonStyle(.borderedProminent)
                 }
                 .foregroundStyle(.white)
+            } else if viewModel.projectionMode.isStereoImmersive {
+                // Remove `SystemVideoPlayer` as soon as a stereo mode is selected so AVKit tears
+                // down its flat player window before the immersive dome opens.
+                VStack(spacing: 20) {
+                    ContentUnavailableView {
+                        Label("\(viewModel.projectionMode.title) Active", systemImage: "view.3d")
+                    } description: {
+                        Text("Look around inside the immersive dome to view the stereoscopic video.")
+                    } actions: {
+                        HStack(spacing: 12) {
+                            Button(viewModel.isPlaying ? "Pause" : "Play", systemImage: viewModel.isPlaying ? "pause.fill" : "play.fill") {
+                                viewModel.togglePlayback()
+                            }
+                            .buttonStyle(.borderedProminent)
+
+                            Button("Exit VR", systemImage: "xmark") {
+                                Task {
+                                    await exitStereoImmersiveMode()
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+                .foregroundStyle(.white)
             } else {
                 SystemVideoPlayer(
                     player: viewModel.player,
@@ -78,20 +105,41 @@ struct PlayerView: View {
             }
         }
         .immersiveEnvironmentPicker {
-            Button(appModel.isImmersiveSpacePresented ? "Close Environment" : "Void Space", systemImage: "vision.pro") {
+            Button(
+                appModel.isImmersiveSpacePresented && viewModel.projectionMode == .flat2D
+                    ? "Close Environment"
+                    : "Void Space",
+                systemImage: "vision.pro"
+            ) {
                 Task {
-                    if appModel.isImmersiveSpacePresented {
-                        await dismissImmersiveSpace()
-                    } else {
-                        _ = await openImmersiveSpace(id: "player-immersive-space")
-                    }
+                    await toggleFlatImmersiveEnvironment()
+                }
+            }
+
+            Button("180° SBS", systemImage: "view.3d") {
+                Task {
+                    await enterStereoImmersiveMode(.sideBySide180)
+                }
+            }
+
+            Button("360° SBS", systemImage: "globe") {
+                Task {
+                    await enterStereoImmersiveMode(.sideBySide360)
                 }
             }
         }
         .task {
             await viewModel.prepare()
+            if viewModel.projectionMode.isStereoImmersive, !appModel.isImmersiveSpacePresented {
+                await enterStereoImmersiveMode(viewModel.projectionMode)
+            }
         }
         .onDisappear {
+            // Keep playback alive when the window is closed or hidden to view the stereo dome unobstructed.
+            guard !appModel.isStereoWindowDismissed, !viewModel.projectionMode.isStereoImmersive else {
+                return
+            }
+
             viewModel.handleDisappear()
             appModel.endPlayback(for: viewModel)
             if appModel.isImmersiveSpacePresented {
@@ -107,7 +155,68 @@ struct PlayerView: View {
 
     // MARK: Helpers
 
+    /// Toggles the 2D theater environment inside the app's player immersive space.
+    private func toggleFlatImmersiveEnvironment() async {
+        if appModel.isImmersiveSpacePresented, viewModel.projectionMode == .flat2D {
+            await dismissImmersiveSpace()
+            return
+        }
+
+        if appModel.isWebImmersiveSpacePresented {
+            await dismissImmersiveSpace()
+        }
+
+        viewModel.setProjectionMode(.flat2D)
+        if !appModel.isImmersiveSpacePresented {
+            _ = await openImmersiveSpace(id: AppModel.playerImmersiveSpaceID)
+        }
+    }
+
+    /// Switches playback into the RealityKit stereo dome for the requested SBS projection.
+    ///
+    /// - Parameter mode: The target stereoscopic projection (`sideBySide180` or `sideBySide360`).
+    private func enterStereoImmersiveMode(_ mode: StereoProjectionMode) async {
+        // Step 1: Close any website immersive space before opening the player space.
+        if appModel.isWebImmersiveSpacePresented {
+            await dismissImmersiveSpace()
+        }
+
+        // Step 2: Switch projection mode first so SwiftUI dismantles `AVPlayerViewController`
+        // before the immersive space scene is requested.
+        let wasAlreadyStereo = viewModel.projectionMode.isStereoImmersive
+        viewModel.setProjectionMode(mode)
+
+        if !wasAlreadyStereo {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+
+        // Step 3: Ensure playback continues and open the immersive dome if not already open.
+        viewModel.player.play()
+        var isSpaceReady = appModel.isImmersiveSpacePresented
+        if !isSpaceReady {
+            let result = await openImmersiveSpace(id: AppModel.playerImmersiveSpaceID)
+            isSpaceReady = result == .opened
+        }
+
+        // Step 4: Hide the player window automatically once the stereo dome is open so it
+        // does not block the user's view.
+        if isSpaceReady {
+            appModel.markStereoWindowDismissed()
+            dismissWindow(id: AppModel.mainWindowID)
+        }
+    }
+
+    /// Exits stereo dome mode and returns playback to the flat system player.
+    private func exitStereoImmersiveMode() async {
+        viewModel.setProjectionMode(.flat2D)
+        if appModel.isImmersiveSpacePresented {
+            await dismissImmersiveSpace()
+        }
+    }
+
+    /// Stops playback, clears shared session state, and closes the player cover.
     private func closePlayer() {
+        viewModel.setProjectionMode(.flat2D)
         viewModel.handleDisappear()
         appModel.endPlayback(for: viewModel)
         dismiss()

@@ -9,8 +9,6 @@ import SwiftUI
 
 @main
 struct NookPlayApp: App {
-    private static let mainWindowID = "main-window"
-
     // MARK: State
 
     /// Shared app state injected into both the main window and immersive scene.
@@ -18,6 +16,8 @@ struct NookPlayApp: App {
 
     /// The currently selected immersion style for the app's immersive playback scene.
     @State private var immersionStyle: ImmersionStyle = .full
+    /// The currently selected immersion style for website-provided immersive environments.
+    @State private var webImmersionStyle: ImmersionStyle = .full
 
     init() {
         LocalVideoAccessManager.removeStaleTemporaryPlaybackFiles()
@@ -26,7 +26,7 @@ struct NookPlayApp: App {
     // MARK: Scenes
 
     var body: some Scene {
-        WindowGroup(id: Self.mainWindowID) {
+        WindowGroup(id: AppModel.mainWindowID) {
             ContentView()
                 .environment(appModel)
         }
@@ -35,11 +35,19 @@ struct NookPlayApp: App {
         // constraints for this regular window, so the home layout should remain
         // resilient when the window is manually shrunk.
 
-        ImmersiveSpace(id: "player-immersive-space") {
+        ImmersiveSpace(id: AppModel.playerImmersiveSpaceID) {
             ImmersivePlayerView()
                 .environment(appModel)
         }
         .immersionStyle(selection: $immersionStyle, in: .full)
+        .upperLimbVisibility(.visible)
+        .persistentSystemOverlays(.hidden)
+
+        ImmersiveSpace(id: AppModel.webImmersiveSpaceID) {
+            WebImmersiveEnvironmentView()
+                .environment(appModel)
+        }
+        .immersionStyle(selection: $webImmersionStyle, in: .full)
         .upperLimbVisibility(.visible)
         .persistentSystemOverlays(.hidden)
     }

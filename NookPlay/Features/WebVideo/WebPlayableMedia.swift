@@ -25,6 +25,8 @@ struct WebPlayableMedia: PlayableMediaSource {
     let subtitle: String?
     /// The direct media URL loaded by `AVPlayer`.
     let streamURL: URL
+    /// Optional HTTP headers (cookies, referer, origin, user agent) forwarded to `AVURLAsset`.
+    let requestHeaders: [String: String]?
 
     /// Converts the concrete web source into the app's shared type-erased media source.
     var asMediaSource: AnyPlayableMediaSource {
@@ -34,7 +36,8 @@ struct WebPlayableMedia: PlayableMediaSource {
             subtitle: subtitle,
             streamURL: streamURL,
             accessSession: nil,
-            playbackLifetime: nil
+            playbackLifetime: nil,
+            requestHeaders: requestHeaders
         )
     }
 }
@@ -45,7 +48,7 @@ extension WebPlayableMedia {
     /// The raw ID includes both the page URL and the concrete stream URL. That keeps
     /// resume history stable for the same item while still separating two different
     /// videos served from the same page.
-    init?(streamURL: URL, pageURL: URL?, pageTitle: String?) {
+    init?(streamURL: URL, pageURL: URL?, pageTitle: String?, requestHeaders: [String: String]? = nil) {
         guard let scheme = streamURL.scheme?.lowercased(),
               ["http", "https"].contains(scheme)
         else {
@@ -67,5 +70,6 @@ extension WebPlayableMedia {
         title = displayTitle
         subtitle = hostSubtitle
         self.streamURL = streamURL
+        self.requestHeaders = requestHeaders
     }
 }

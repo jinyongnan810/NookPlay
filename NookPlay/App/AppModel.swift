@@ -7,10 +7,23 @@
 
 import Foundation
 import Observation
+import WebKit
 
+/// Shared application state coordinating navigation, native playback, and immersive spaces.
 @MainActor
 @Observable
 final class AppModel {
+    // MARK: Constants
+
+    /// The scene identifier for the app's primary browsing and player window.
+    static let mainWindowID = "main-window"
+    /// The scene identifier for the native video player immersive space.
+    static let playerImmersiveSpaceID = "player-immersive-space"
+    /// The scene identifier for website-provided immersive environments.
+    static let webImmersiveSpaceID = "web-immersive-space"
+
+    // MARK: Observable State
+
     /// The current navigation path for the main window's `NavigationStack`.
     ///
     /// This stays in shared app state so feature views can trigger navigation
@@ -23,6 +36,25 @@ final class AppModel {
     var isPlayerPresented = false
     /// Whether the immersive playback environment is currently open.
     var isImmersiveSpacePresented = false
+    /// Whether the primary window is currently open in the scene hierarchy.
+    var isMainWindowOpen = false
+    /// Whether the primary window was intentionally closed to keep stereo VR unobstructed.
+    var isStereoWindowDismissed = false
+    /// The active website-provided immersive environment awaiting or inside presentation.
+    var activeWebImmersiveEnvironment: WKImmersiveEnvironment?
+    /// Whether the website immersive space scene is currently visible.
+    var isWebImmersiveSpacePresented = false
+
+    // MARK: Private State
+
+    /// The web view that owns the currently presented immersive environment.
+    @ObservationIgnored
+    private weak var activeWebImmersiveWebView: WKWebView?
+    /// Tracks dismissals initiated by WebKit so `onDisappear` does not echo a duplicate dismiss.
+    @ObservationIgnored
+    private var isDismissingWebImmersiveFromWeb = false
+
+    // MARK: Navigation
 
     /// Pushes a destination onto the main window's navigation path.
     ///
@@ -31,11 +63,20 @@ final class AppModel {
         path.append(route)
     }
 
+    // MARK: Native Playback
+
     /// Starts a new shared playback session and presents the windowed player.
     ///
-    /// - Parameter mediaSource: The media item to play.
-    func presentPlayer(for mediaSource: AnyPlayableMediaSource) {
-        activePlayerViewModel = PlayerViewModel(mediaSource: mediaSource)
+    /// - Parameters:
+    ///   - mediaSource: The media item to play.
+    ///   - initialProjectionMode: Optional projection mode to apply immediately on launch.
+    func presentPlayer(
+        for mediaSource: AnyPlayableMediaSource,
+        initialProjectionMode: StereoProjectionMode = .flat2D
+    ) {
+        let viewModel = PlayerViewModel(mediaSource: mediaSource)
+        viewModel.setProjectionMode(initialProjectionMode)
+        activePlayerViewModel = viewModel
         isPlayerPresented = true
     }
 
@@ -54,6 +95,21 @@ final class AppModel {
         isImmersiveSpacePresented = isPresented
     }
 
+    /// Tracks whether the primary window is currently visible so VR exit restores it when needed.
+    ///
+    /// - Parameter isOpen: `true` when the primary window appears, `false` when it closes.
+    func setMainWindowOpen(_ isOpen: Bool) {
+        isMainWindowOpen = isOpen
+        if isOpen {
+            isStereoWindowDismissed = false
+        }
+    }
+
+    /// Marks that the primary window is being dismissed intentionally while stereo VR runs.
+    func markStereoWindowDismissed() {
+        isStereoWindowDismissed = true
+    }
+
     /// Ends the current shared playback session when its owning player view is dismissed.
     ///
     /// - Parameter viewModel: The player view model being dismissed.
@@ -65,5 +121,77 @@ final class AppModel {
         isPlayerPresented = false
         isImmersiveSpacePresented = false
         activePlayerViewModel = nil
+    }
+
+    // MARK: Web Immersive Environments
+
+    /// Stores the website immersive environment and its owning web view before opening the space.
+    ///
+    /// - Parameters:
+    ///   - environment: The immersive environment provided by WebKit.
+    ///   - webView: The web view requesting presentation.
+    func beginWebImmersiveEnvironment(_ environment: WKImmersiveEnvironment, from webView: WKWebView) {
+        isDismissingWebImmersiveFromWeb = false
+        activeWebImmersiveEnvironment = environment
+        activeWebImmersiveWebView = webView
+    }
+
+    /// Updates app state when the website immersive space becomes visible or hidden.
+    ///
+    /// - Parameter isPresented: Whether the website immersive space is currently open.
+    func setWebImmersiveSpacePresented(_ isPresented: Bool) {
+        isWebImmersiveSpacePresented = isPresented
+    }
+
+    /// Marks that WebKit initiated dismissal of the active immersive environment.
+    ///
+    /// - Parameter environment: The immersive environment being dismissed by WebKit.
+    func beginDismissingWebImmersiveEnvironment(for environment: WKImmersiveEnvironment) {
+        guard activeWebImmersiveEnvironment === environment else {
+            return
+        }
+
+        isDismissingWebImmersiveFromWeb = true
+    }
+
+    /// Clears the active website immersive environment if it matches the given instance.
+    ///
+    /// - Parameter environment: The environment to clear, or `nil` to clear unconditionally.
+    func endWebImmersiveEnvironment(_ environment: WKImmersiveEnvironment? = nil) {
+        if let environment, activeWebImmersiveEnvironment !== environment {
+            return
+        }
+
+        activeWebImmersiveEnvironment = nil
+        activeWebImmersiveWebView = nil
+        isWebImmersiveSpacePresented = false
+        isDismissingWebImmersiveFromWeb = false
+    }
+
+    /// Checks whether the supplied web view owns the active website immersive environment.
+    ///
+    /// - Parameter webView: The web view to compare against the active owner.
+    /// - Returns: `true` if `webView` owns the active immersive environment.
+    func ownsWebImmersiveEnvironment(for webView: WKWebView) -> Bool {
+        activeWebImmersiveWebView === webView && activeWebImmersiveEnvironment != nil
+    }
+
+    /// Handles system or user dismissal of the website immersive space.
+    func handleWebImmersiveSpaceDisappear() {
+        // Step 1: Capture the current ownership and dismissal source before resetting flags.
+        let webViewToNotify = isDismissingWebImmersiveFromWeb ? nil : activeWebImmersiveWebView
+        let didCloseFromWeb = isDismissingWebImmersiveFromWeb
+
+        // Step 2: Reset presentation state so subsequent requests can open cleanly.
+        endWebImmersiveEnvironment()
+
+        // Step 3: Tell WebKit to end its session only when the space closed outside WebKit.
+        guard !didCloseFromWeb, let webViewToNotify else {
+            return
+        }
+
+        Task {
+            await webViewToNotify.dismissImmersiveEnvironment()
+        }
     }
 }

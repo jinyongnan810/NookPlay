@@ -60,6 +60,12 @@ struct ContentView: View {
             .tag(AppTab.mediaServer)
         }
         .tabViewStyle(.sidebarAdaptable)
+        .onAppear {
+            appModel.setMainWindowOpen(true)
+        }
+        .onDisappear {
+            appModel.setMainWindowOpen(false)
+        }
         .fullScreenCover(
             isPresented: Binding(
                 get: {
@@ -67,6 +73,7 @@ struct ContentView: View {
                 },
                 set: { isPresented in
                     guard !isPresented,
+                          !appModel.isStereoWindowDismissed,
                           let activePlayerViewModel = appModel.activePlayerViewModel
                     else {
                         return

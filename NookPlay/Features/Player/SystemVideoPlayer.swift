@@ -58,6 +58,13 @@ struct SystemVideoPlayer: UIViewControllerRepresentable {
             controller.videoGravity = videoGravity
         }
     }
+
+    /// Detaches the player when `AVPlayerViewController` leaves the hierarchy so AVKit
+    /// releases its video surface before a stereo immersive dome takes over.
+    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator _: Coordinator) {
+        controller.delegate = nil
+        controller.player = nil
+    }
 }
 
 extension SystemVideoPlayer {

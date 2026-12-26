@@ -9,11 +9,38 @@ import Foundation
 import Observation
 import WebKit
 
+/// Errors raised when presenting a website-provided immersive environment fails.
+enum WebImmersiveEnvironmentError: LocalizedError {
+    /// No SwiftUI presenter callback is currently connected.
+    case presenterUnavailable
+    /// The user cancelled opening the immersive space.
+    case userCancelled
+    /// The system failed to open the immersive space.
+    case openFailed
+
+    /// A user-readable description of the presentation failure.
+    var errorDescription: String? {
+        switch self {
+        case .presenterUnavailable:
+            "Unable to present the website's immersive environment right now."
+        case .userCancelled:
+            "Opening the immersive environment was cancelled."
+        case .openFailed:
+            "Failed to open the immersive environment."
+        }
+    }
+}
+
+/// Manages browser navigation state, media interception, and WebKit immersive environment requests.
 @MainActor
 @Observable
 final class WebBrowserViewModel {
-    /// A browser-to-native playback request emitted when the page exposes a direct media URL.
-    typealias NativePlaybackRequestHandler = @MainActor (AnyPlayableMediaSource) -> Void
+    /// A browser-to-native playback request emitted when the page exposes a media URL.
+    typealias NativePlaybackRequestHandler = @MainActor (AnyPlayableMediaSource, StereoProjectionMode) -> Void
+    /// A request to present a website-provided immersive environment inside an `ImmersiveSpace`.
+    typealias ImmersiveEnvironmentPresentHandler = @MainActor (WKImmersiveEnvironment, WKWebView) async throws -> Void
+    /// A request to dismiss a previously presented website-provided immersive environment.
+    typealias ImmersiveEnvironmentDismissHandler = @MainActor (WKImmersiveEnvironment) async -> Void
 
     // MARK: Observable State
 
@@ -23,6 +50,8 @@ final class WebBrowserViewModel {
     private(set) var isLoading = false
     /// A user-facing load error, if one occurs.
     private(set) var errorMessage: String?
+    /// The latest stream URL detected on the page, enabling one-tap VR playback without entering web fullscreen.
+    private(set) var detectedMediaSource: AnyPlayableMediaSource?
 
     // MARK: Private State
 
@@ -36,6 +65,17 @@ final class WebBrowserViewModel {
     /// Called when the browser resolves a media URL that can be handed to the native player.
     @ObservationIgnored
     var onNativePlaybackRequested: NativePlaybackRequestHandler?
+    /// Called when a website requests presenting an immersive environment.
+    @ObservationIgnored
+    var onPresentImmersiveEnvironment: ImmersiveEnvironmentPresentHandler?
+    /// Called when a website requests dismissing its immersive environment.
+    @ObservationIgnored
+    var onDismissImmersiveEnvironment: ImmersiveEnvironmentDismissHandler?
+
+    /// Exposes the currently attached web view for lifecycle ownership checks.
+    var attachedWebView: WKWebView? {
+        webView
+    }
 
     // MARK: Initialization
 
@@ -68,6 +108,7 @@ final class WebBrowserViewModel {
     func load(_ url: URL) {
         currentURL = url
         errorMessage = nil
+        detectedMediaSource = nil
         webView?.load(URLRequest(url: url))
     }
 
@@ -116,47 +157,231 @@ final class WebBrowserViewModel {
         return URL(string: "https://\(trimmedValue)")
     }
 
+    // MARK: Immersive Environments
+
+    /// Approves immersive environment requests initiated from the in-app browser.
+    ///
+    /// - Parameter frame: The web frame requesting an immersive environment.
+    /// - Returns: `true` to allow the webpage to transition into an immersive environment.
+    func shouldAllowImmersiveEnvironment(from _: WKFrameInfo) async -> Bool {
+        true
+    }
+
+    /// Forwards a website immersive environment presentation request to the SwiftUI host.
+    ///
+    /// - Parameters:
+    ///   - environment: The immersive environment created by WebKit.
+    ///   - webView: The web view requesting presentation.
+    func presentImmersiveEnvironment(_ environment: WKImmersiveEnvironment, from webView: WKWebView) async throws {
+        guard let onPresentImmersiveEnvironment else {
+            throw WebImmersiveEnvironmentError.presenterUnavailable
+        }
+
+        try await onPresentImmersiveEnvironment(environment, webView)
+    }
+
+    /// Forwards a website immersive environment dismissal request to the SwiftUI host.
+    ///
+    /// - Parameter environment: The immersive environment being dismissed by WebKit.
+    func dismissImmersiveEnvironment(_ environment: WKImmersiveEnvironment) async {
+        await onDismissImmersiveEnvironment?(environment)
+    }
+
     // MARK: Native Playback Handoff
+
+    /// Opens the latest detected stream directly in 180° SBS VR mode without triggering web fullscreen.
+    func openDetectedStreamInVR() async {
+        guard let webView, let mediaSource = detectedMediaSource else {
+            return
+        }
+
+        await stopWebMediaPresentations(in: webView)
+        onNativePlaybackRequested?(mediaSource, .sideBySide180)
+    }
 
     /// Attempts to route an intercepted browser video into the app's native player flow.
     ///
-    /// This is intentionally strict about what it accepts:
-    /// - the page must expose a concrete `http` or `https` media URL
-    /// - duplicate interception events for the same stream are ignored
-    /// - unsupported streams stay in the browser so the user still has a fallback
-    ///
     /// - Parameter payload: The JavaScript message body emitted by the embedded web page.
     func handleInterceptedVideoPayload(_ payload: [String: Any]) async {
-        guard let mediaSource = makePlayableMediaSource(from: payload),
-              mediaSource.streamURL != lastInterceptedStreamURL,
-              let webView
-        else {
+        guard let webView else {
+            return
+        }
+
+        // Step 1: Resolve stream URL and forward captured headers/cookies from `WKWebView`.
+        let requestHeaders = await makeRequestHeaders(from: payload, webView: webView)
+        guard let mediaSource = makePlayableMediaSource(from: payload, requestHeaders: requestHeaders) else {
+            return
+        }
+
+        // Step 2: Cache the latest playable source so the toolbar can launch VR mode in one tap.
+        detectedMediaSource = mediaSource
+        if (payload["eventType"] as? String) == "streamDetected" {
+            return
+        }
+
+        // Step 3: Debounce duplicate events emitted by a single fullscreen gesture while still
+        // allowing the user to reopen the same stream after closing the native player.
+        let now = Date()
+        if mediaSource.streamURL == lastInterceptedStreamURL,
+           let lastInterceptedAt,
+           now.timeIntervalSince(lastInterceptedAt) < Self.interceptionDebounceInterval
+        {
             return
         }
 
         lastInterceptedStreamURL = mediaSource.streamURL
+        lastInterceptedAt = now
 
-        // Stop the webpage's own media session before promoting the stream into the native
-        // player. Without this pause, some sites keep audio or fullscreen state alive behind
-        // the app's player presentation.
-        await webView.pauseAllMediaPlayback()
-        await webView.closeAllMediaPresentations()
-        onNativePlaybackRequested?(mediaSource)
+        #if DEBUG
+            print(
+                "=== WEB VIDEO INTERCEPT === reason:",
+                payload["reason"] ?? "unknown",
+                "isFallbackHLS:",
+                payload["isFallbackHLS"] ?? false,
+                "headerNames:",
+                requestHeaders.keys.sorted(),
+                "url:",
+                mediaSource.streamURL.absoluteString
+            )
+        #endif
+
+        // Step 4: Stop and suspend the webpage's own media session, and aggressively dismiss
+        // any fullscreen player WebKit started during the transition.
+        await stopWebMediaPresentations(in: webView)
+        onNativePlaybackRequested?(mediaSource, .flat2D)
+    }
+
+    /// Resumes suspended web media playback after the native player closes.
+    func resumeWebMediaIfNeeded() async {
+        guard isWebMediaSuspended, let webView else {
+            return
+        }
+
+        isWebMediaSuspended = false
+        await webView.setAllMediaPlaybackSuspended(false)
     }
 
     // MARK: Helpers
 
+    /// Minimum interval before the same intercepted stream URL can reopen the native player.
+    private static let interceptionDebounceInterval: TimeInterval = 1.5
     /// The most recent media URL handed to the native player.
-    ///
-    /// Browser fullscreen hooks can fire multiple times for the same user action. This cache
-    /// prevents presenting duplicate player sessions while the page is still transitioning.
     private var lastInterceptedStreamURL: URL?
+    /// Timestamp when `lastInterceptedStreamURL` was last forwarded.
+    private var lastInterceptedAt: Date?
+    /// Tracks whether `setAllMediaPlaybackSuspended(true)` was called so resume stays paired.
+    private var isWebMediaSuspended = false
+
+    /// Pauses, suspends, and closes WebKit media presentations including late `<video>` fullscreen transitions.
+    private func stopWebMediaPresentations(in webView: WKWebView) async {
+        if !isWebMediaSuspended {
+            isWebMediaSuspended = true
+            await webView.setAllMediaPlaybackSuspended(true)
+        }
+
+        await webView.pauseAllMediaPlayback()
+        await webView.closeAllMediaPresentations()
+
+        // Retry unconditionally because `WKWebView.fullscreenState` only tracks element
+        // fullscreen and can report `.notInFullscreen` while `LinearMediaKit` is still opening.
+        for delayMilliseconds in [150, 350, 650] {
+            try? await Task.sleep(for: .milliseconds(delayMilliseconds))
+            guard isWebMediaSuspended else {
+                break
+            }
+            await webView.closeAllMediaPresentations()
+        }
+    }
+
+    /// Builds HTTP headers and mirrors matching WebKit cookies into `HTTPCookieStorage.shared`
+    /// so HLS sub-playlists and SAMPLE-AES key fetches can authenticate properly.
+    private func makeRequestHeaders(from payload: [String: Any], webView: WKWebView) async -> [String: String] {
+        // Step 1: Start with standard page context headers.
+        var headers: [String: String] = [:]
+
+        if let rawPageURL = payload["pageURL"] as? String,
+           let pageURL = URL(string: rawPageURL)
+        {
+            headers["Referer"] = pageURL.absoluteString
+            if let scheme = pageURL.scheme, let host = pageURL.host {
+                headers["Origin"] = "\(scheme)://\(host)"
+            }
+        }
+
+        if let userAgent = payload["userAgent"] as? String, !userAgent.isEmpty {
+            headers["User-Agent"] = userAgent
+        }
+
+        // Step 2: Merge headers captured from the page's `.m3u8` and key requests (e.g. Authorization).
+        if let keyHeaders = payload["keyHeaders"] as? [String: String] {
+            for (key, value) in keyHeaders where !Self.isDisallowedHeaderName(key) {
+                headers[key] = value
+            }
+        }
+
+        if let streamHeaders = payload["streamHeaders"] as? [String: String] {
+            for (key, value) in streamHeaders where !Self.isDisallowedHeaderName(key) {
+                headers[key] = value
+            }
+        }
+
+        // Step 3: Mirror WebKit cookies into `HTTPCookieStorage.shared` and attach matching cookies.
+        let allCookies = await webView.configuration.websiteDataStore.httpCookieStore.allCookies()
+        for cookie in allCookies {
+            HTTPCookieStorage.shared.setCookie(cookie)
+        }
+
+        guard let rawStreamURL = payload["streamURL"] as? String,
+              let streamURL = URL(string: rawStreamURL),
+              let streamHost = streamURL.host?.lowercased()
+        else {
+            return headers
+        }
+
+        let matchingCookies = allCookies.filter { cookie in
+            let domain = cookie.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            return !domain.isEmpty && (streamHost == domain || streamHost.hasSuffix(".\(domain)"))
+        }
+
+        #if DEBUG
+            let capturedStreamHeaderNames = (payload["streamHeaders"] as? [String: String])?.keys.sorted() ?? []
+            let capturedKeyHeaderNames = (payload["keyHeaders"] as? [String: String])?.keys.sorted() ?? []
+            print(
+                "=== WEB VIDEO AUTH === totalCookies:",
+                allCookies.count,
+                "matchingCookies:",
+                matchingCookies.count,
+                "streamHeaderNames:",
+                capturedStreamHeaderNames,
+                "keyHeaderNames:",
+                capturedKeyHeaderNames
+            )
+        #endif
+
+        if !matchingCookies.isEmpty {
+            let cookieHeaders = HTTPCookie.requestHeaderFields(with: matchingCookies)
+            for (key, value) in cookieHeaders {
+                headers[key] = value
+            }
+        }
+
+        return headers
+    }
+
+    /// Rejects hop-by-hop headers that `AVURLAsset` manages itself.
+    private static func isDisallowedHeaderName(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return lower == "host" || lower == "content-length" || lower == "connection"
+    }
 
     /// Builds a playable media source from a browser interception payload when possible.
     ///
     /// The JavaScript bridge sends page metadata as loose dictionary values, so this method
     /// centralizes the validation and URL filtering needed before anything reaches `AVPlayer`.
-    private func makePlayableMediaSource(from payload: [String: Any]) -> AnyPlayableMediaSource? {
+    private func makePlayableMediaSource(
+        from payload: [String: Any],
+        requestHeaders: [String: String]
+    ) -> AnyPlayableMediaSource? {
         guard let rawStreamURL = payload["streamURL"] as? String,
               let streamURL = URL(string: rawStreamURL),
               let scheme = streamURL.scheme?.lowercased(),
@@ -175,7 +400,8 @@ final class WebBrowserViewModel {
         guard let media = WebPlayableMedia(
             streamURL: streamURL,
             pageURL: resolvedPageURL,
-            pageTitle: resolvedPageTitle
+            pageTitle: resolvedPageTitle,
+            requestHeaders: requestHeaders.isEmpty ? nil : requestHeaders
         ) else {
             return nil
         }

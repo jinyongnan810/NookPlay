@@ -34,6 +34,8 @@ final class PlayerViewModel: Identifiable {
     private(set) var errorMessage: String?
     /// The aspect ratio of the presented video content.
     private(set) var videoAspectRatio: CGFloat = 16 / 9
+    /// The active projection mode used for 2D or stereoscopic immersive playback.
+    var projectionMode: StereoProjectionMode = .flat2D
 
     /// The underlying AVPlayer used for playback.
     let player: AVPlayer
@@ -174,6 +176,24 @@ final class PlayerViewModel: Identifiable {
         currentTime = seconds
     }
 
+    /// Moves playback forward or backward relative to the current timestamp.
+    ///
+    /// - Parameter deltaSeconds: Signed offset in seconds (negative rewinds, positive skips forward).
+    func skip(by deltaSeconds: Double) {
+        let currentSeconds = player.currentTime().seconds
+        let baseSeconds = currentSeconds.isFinite ? currentSeconds : currentTime
+        let upperBound = duration > 0 ? duration : max(baseSeconds + deltaSeconds, 0)
+        let targetSeconds = min(max(baseSeconds + deltaSeconds, 0), upperBound)
+        seek(to: targetSeconds)
+    }
+
+    /// Updates the player's active projection mode.
+    ///
+    /// - Parameter mode: The desired 2D or stereoscopic projection mode.
+    func setProjectionMode(_ mode: StereoProjectionMode) {
+        projectionMode = mode
+    }
+
     /// Handles cleanup when the player screen disappears.
     func handleDisappear() {
         player.pause()
@@ -217,6 +237,21 @@ final class PlayerViewModel: Identifiable {
                 case .readyToPlay:
                     break
                 case .failed:
+                    #if DEBUG
+                        print("=== PLAYER ITEM FAILED ===", item.error ?? "unknown error")
+                        if let errorLog = item.errorLog() {
+                            for event in errorLog.events {
+                                print(
+                                    "=== PLAYER ERROR EVENT === status:",
+                                    event.errorStatusCode,
+                                    "uri:",
+                                    event.uri ?? "n/a",
+                                    "comment:",
+                                    event.errorComment ?? "n/a"
+                                )
+                            }
+                        }
+                    #endif
                     errorMessage = item.error?.localizedDescription ?? "This video could not be played."
                 default:
                     break
@@ -538,7 +573,18 @@ final class PlayerViewModel: Identifiable {
 
     /// Creates a player item and attaches any required video composition before playback UI appears.
     static func makePreparedPlayerItem(for mediaSource: AnyPlayableMediaSource) async -> AVPlayerItem {
-        let item = AVPlayerItem(asset: AVURLAsset(url: mediaSource.streamURL))
+        var assetOptions: [String: Any] = [:]
+        if let headers = mediaSource.requestHeaders, !headers.isEmpty {
+            assetOptions["AVURLAssetHTTPHeaderFieldsKey"] = headers
+        }
+
+        if let cookies = HTTPCookieStorage.shared.cookies(for: mediaSource.streamURL), !cookies.isEmpty {
+            assetOptions[AVURLAssetHTTPCookiesKey] = cookies
+        }
+
+        let item = AVPlayerItem(
+            asset: AVURLAsset(url: mediaSource.streamURL, options: assetOptions.isEmpty ? nil : assetOptions)
+        )
         item.externalMetadata = makeDisplayMetadata(for: mediaSource)
         await configureVideoCompositionIfNeeded(for: item)
         return item
