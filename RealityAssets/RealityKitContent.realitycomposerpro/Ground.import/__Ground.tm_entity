@@ -1,0 +1,81 @@
+__type: "tm_entity"
+__uuid: "fda107a3-1dbc-6e39-239d-37724896185d"
+name: "/"
+components: [
+	{
+		__type: "tm_transform_component"
+		__uuid: "10ad2fd2-6d19-a86a-ebda-79983a0a34ff"
+		local_position_double: {
+			__uuid: "0de118c7-e4c8-485d-1ea1-6ed806948409"
+		}
+		local_rotation: {
+			__uuid: "b3591183-d6f7-76b1-36e4-bd6b6114c943"
+		}
+		local_scale: {
+			__uuid: "aa21d9db-fc77-871f-8430-50a72ed4f099"
+		}
+	}
+]
+children: [
+	{
+		__uuid: "ccb69264-df73-74de-651a-f4b1871579bc"
+		name: "Ground"
+		components: [
+			{
+				__type: "tm_transform_component"
+				__uuid: "7c8169d9-22f4-b1f6-288a-74d6396172fc"
+				local_position_double: {
+					__uuid: "33d1191b-05e1-6df0-4f4d-703be5fe41af"
+					y: 0.10000000149011612
+				}
+				local_rotation: {
+					__uuid: "c6050c87-caa3-651c-d762-be922c537e37"
+				}
+				local_scale: {
+					__uuid: "094d37d6-03de-584f-878c-68d777b29efd"
+				}
+			}
+		]
+		children: [
+			{
+				__uuid: "4aee7563-bb08-1f4e-3ae4-7df29eb86e27"
+				name: "Mesh"
+				components: [
+					{
+						__type: "tm_transform_component"
+						__uuid: "b1714bff-c80e-79f1-4ef4-6b4c23c13c5a"
+						local_position_double: {
+							__uuid: "2296cdd7-6a3b-85f2-9cf0-01ee56ee75f9"
+						}
+						local_rotation: {
+							__uuid: "16cd26f0-aa94-bba5-38b0-d8538992e0d4"
+						}
+						local_scale: {
+							__uuid: "6dc1728b-fba7-dbf7-df9c-9440f1a876fc"
+						}
+					}
+					{
+						__type: "tm_model_component"
+						__uuid: "ebfe25e4-a950-23f4-50e0-3b5d65d7f113"
+						mesh_resource: {
+							__type: "tm_mesh_resource_reference"
+							__uuid: "679ba761-96f1-d79b-8f18-33602a9540e0"
+							mesh_resource: "8904529a-2775-52d1-857a-6385beec3c67"
+						}
+						materials: [
+							{
+								__uuid: "091f55ec-57da-ddd5-f962-a8f8c18b0acf"
+								name: "Mesh"
+								material: "1b10460d-c6ad-5db5-ec99-fdd2c316d97b"
+							}
+						]
+					}
+				]
+			}
+		]
+	}
+]
+__asset_uuid: "1825f129-d1e0-4800-be4f-3896b688bac2"
+__asset_labels: [
+	"2cbc16a459dc040f"
+]

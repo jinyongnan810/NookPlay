@@ -6,7 +6,6 @@
 //
 
 import RealityKit
-import RealityKitContent
 import SwiftUI
 
 /// The content shown inside the app's immersive playback scene.
@@ -90,8 +89,8 @@ struct ImmersivePlayerView: View {
 
     var body: some View {
         RealityView { content, attachments in
-            // Step 1: Load the existing 2D theater environment for flat docking mode.
-            if let scene = try? await Entity(named: "Scene", in: realityKitContentBundle) {
+            // Step 1: Load the exported RCP 3.1 2D theater environment from the app bundle.
+            if let scene = try? await Entity(named: "NookPlay") {
                 environmentRoot.addChild(scene)
             }
             content.add(environmentRoot)

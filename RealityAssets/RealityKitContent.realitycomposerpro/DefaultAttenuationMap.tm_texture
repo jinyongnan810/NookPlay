@@ -1,0 +1,33 @@
+__type: "tm_texture"
+__uuid: "66bcf772-28ed-a764-2cf5-c0878cad9cc4"
+source_filename: "/Users/kin/Documents/GitHub/NookPlay/Packages/RealityKitContent/Sources/RealityKitContent/RealityKitContent.rkassets/DefaultAttenuationMap.exr"
+source_texture: "e4d7372a-4e16-9f9a-e5d8-2833d3dbe8b2"
+transform: "dbdb0d4a0b9144f5"
+transform_settings: {
+	__uuid: "cbaf36b2-9bc7-6916-38a5-cc4865cfeb1b"
+	__prototype_type: "tm_creation_graph"
+	__prototype_uuid: "565f9a46-b719-d76a-7eaa-36e7faaddc5f"
+	graph: {
+		__uuid: "34597410-649a-ab1d-7bd4-91817ce39c6d"
+		__prototype_type: "tm_graph"
+		__prototype_uuid: "31ddc72a-62d2-0d6e-83b1-392db7f56278"
+		interface: {
+			__uuid: "f01e18a0-1725-5f0a-bb5c-d584b96c9d5a"
+			__prototype_type: "tm_graph_interface"
+			__prototype_uuid: "fafb8c6f-264f-0609-fc29-68fbe0d040c1"
+		}
+	}
+}
+color_space: {
+	__uuid: "3afdb210-ade6-547c-b0be-80a394e30be6"
+	color_primary: 1
+	transfer_function: 2
+	color_model: 1
+}
+__asset_uuid: "92db6622-f9c3-31ec-bc96-6a356b2dfd28"
+__asset_labels: [
+	"e4bec38d8f73f423"
+]
+__asset_thumbnail: {
+	__uuid: "8e705229-b80c-b202-6528-2111f92e8463"
+}

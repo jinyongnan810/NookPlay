@@ -1,0 +1,224 @@
+__type: "tm_material"
+__uuid: "276109fb-8d15-b580-6125-d25a7cb4ff29"
+shader: {
+	__uuid: "ed91ec89-dfdc-fca1-4b02-a857088a094a"
+}
+shader_graph: {
+	__uuid: "fa4b6a4a-3e95-3be4-40a2-ea92c1866357"
+	graph: {
+		__uuid: "71eef484-a495-44cf-8044-69b17e1ada4e"
+		nodes: [
+			{
+				__uuid: "a6f1e2be-5e91-be6a-bc44-81de86b6cacb"
+				type: "tm_input_node"
+				position: {
+					__uuid: "96180d8d-623e-e9dc-d21b-a635649d8370"
+					x: -625
+					y: 80
+				}
+			}
+			{
+				__uuid: "c7a39926-5190-13c0-2996-61e550394878"
+				type: "tm_output_node"
+				position: {
+					__uuid: "7ca661a2-1993-f883-519b-668d7e03c9ac"
+					x: -375
+					y: 88
+				}
+			}
+			{
+				__uuid: "f9f8acf0-275c-eab1-b7b4-c138dd788f49"
+				type: "ND_realitykit_unlit_surfaceshader"
+				label: "UnlitSurface"
+				position: {
+					__uuid: "95799914-f8ef-a649-d562-e6cf9b8ad976"
+					x: -125
+					y: 40
+				}
+			}
+			{
+				__uuid: "81f81d6c-813c-e71e-4a7a-082ede434905"
+				type: "ND_realitykit_geometry_switch_cameraindex_color3"
+				label: "CameraIndexSwitch"
+				position: {
+					__uuid: "df5aafe7-99d8-462e-c7c5-8b58ae3d9e69"
+					x: 125
+					y: 56
+				}
+			}
+			{
+				__uuid: "927a64b0-8492-21d0-1235-7e9bc1707ff9"
+				type: "ND_image_color3"
+				label: "LeftEyeImage"
+				position: {
+					__uuid: "a8fd5b71-c205-98a1-4628-2e30a21ea4fe"
+					x: 375
+				}
+			}
+			{
+				__uuid: "2ca2e1fd-e17c-26a4-bb2e-6f72fdeb3471"
+				type: "ND_image_color3"
+				label: "RightEyeImage"
+				position: {
+					__uuid: "4db1098f-6b5e-33c6-ab19-0a41d884802c"
+					x: 625
+				}
+			}
+		]
+		connections: [
+			{
+				__uuid: "ca2d85cd-6663-3376-0852-e341b0d2d022"
+				from_node: "a6f1e2be-5e91-be6a-bc44-81de86b6cacb"
+				to_node: "927a64b0-8492-21d0-1235-7e9bc1707ff9"
+				from_connector_hash: "f5d2e3939c0c567a"
+				to_connector_hash: "63d525adf27fd749"
+			}
+			{
+				__uuid: "09380bbf-6a28-aa21-5ffc-e9baf4684f09"
+				from_node: "927a64b0-8492-21d0-1235-7e9bc1707ff9"
+				to_node: "81f81d6c-813c-e71e-4a7a-082ede434905"
+				from_connector_hash: "685a9889b8402b60"
+				to_connector_hash: "0e7add5f891f566b"
+			}
+			{
+				__uuid: "39935d5e-71c0-2507-9333-92d181fa1ae8"
+				from_node: "927a64b0-8492-21d0-1235-7e9bc1707ff9"
+				to_node: "81f81d6c-813c-e71e-4a7a-082ede434905"
+				from_connector_hash: "685a9889b8402b60"
+				to_connector_hash: "4fc9bafbd05ea137"
+			}
+			{
+				__uuid: "97d42f8b-b706-9204-b677-6fb7af361ed4"
+				from_node: "a6f1e2be-5e91-be6a-bc44-81de86b6cacb"
+				to_node: "2ca2e1fd-e17c-26a4-bb2e-6f72fdeb3471"
+				from_connector_hash: "93d4fdb1b7d6b86c"
+				to_connector_hash: "63d525adf27fd749"
+			}
+			{
+				__uuid: "43af5844-e158-34ed-41b5-573c512137cb"
+				from_node: "2ca2e1fd-e17c-26a4-bb2e-6f72fdeb3471"
+				to_node: "81f81d6c-813c-e71e-4a7a-082ede434905"
+				from_connector_hash: "685a9889b8402b60"
+				to_connector_hash: "c6ef9eb8bc8afb11"
+			}
+			{
+				__uuid: "c10758c9-271d-9fda-2d32-9359f72dae6b"
+				from_node: "81f81d6c-813c-e71e-4a7a-082ede434905"
+				to_node: "f9f8acf0-275c-eab1-b7b4-c138dd788f49"
+				from_connector_hash: "685a9889b8402b60"
+				to_connector_hash: "06776ddaf0290228"
+			}
+			{
+				__uuid: "9c88aca5-9c56-beab-d948-0c7422710457"
+				from_node: "f9f8acf0-275c-eab1-b7b4-c138dd788f49"
+				to_node: "c7a39926-5190-13c0-2996-61e550394878"
+				from_connector_hash: "685a9889b8402b60"
+				to_connector_hash: "c1549ebf90daa052"
+			}
+		]
+		data: [
+			{
+				__uuid: "9a8378bd-6f81-7a1d-9c65-6be24c5002bf"
+				to_node: "f9f8acf0-275c-eab1-b7b4-c138dd788f49"
+				to_connector_hash: "b80d4bd0606dc43f"
+				data: {
+					__type: "tm_bool"
+					__uuid: "f0843087-cefc-c264-c442-136bf732c142"
+				}
+			}
+			{
+				__uuid: "083852e9-c3fd-9dbd-a342-191d66d80231"
+				to_node: "927a64b0-8492-21d0-1235-7e9bc1707ff9"
+				to_connector_hash: "5802a475238ddcb0"
+				data: {
+					__type: "sg_enum"
+					__uuid: "410f9c4a-0958-154f-b10c-01908ea171e5"
+					enum_type: "4ef730b38709ac8e"
+					enum_value: "clamp"
+				}
+			}
+			{
+				__uuid: "f9a8b941-e5d3-f2e1-08a4-d287653f4229"
+				to_node: "927a64b0-8492-21d0-1235-7e9bc1707ff9"
+				to_connector_hash: "34461feb897815d4"
+				data: {
+					__type: "sg_enum"
+					__uuid: "29bc6f20-42a4-446b-abbd-857aad387f76"
+					enum_type: "4ef730b38709ac8e"
+					enum_value: "clamp"
+				}
+			}
+			{
+				__uuid: "add00aee-9085-456d-096e-66965d14120a"
+				to_node: "2ca2e1fd-e17c-26a4-bb2e-6f72fdeb3471"
+				to_connector_hash: "5802a475238ddcb0"
+				data: {
+					__type: "sg_enum"
+					__uuid: "7b30a126-fc2b-5022-74a5-9036fc088ee4"
+					enum_type: "4ef730b38709ac8e"
+					enum_value: "clamp"
+				}
+			}
+			{
+				__uuid: "20934d9c-a684-417b-9d31-921aa630c9d5"
+				to_node: "2ca2e1fd-e17c-26a4-bb2e-6f72fdeb3471"
+				to_connector_hash: "34461feb897815d4"
+				data: {
+					__type: "sg_enum"
+					__uuid: "8424843f-0712-662b-3886-f935aa8c2718"
+					enum_type: "4ef730b38709ac8e"
+					enum_value: "clamp"
+				}
+			}
+		]
+		interface: {
+			__uuid: "536abf8c-b58f-63cb-7eba-9c8d2e799c8c"
+			inputs: [
+				{
+					__uuid: "cfb15f22-92e3-7efe-8c4b-cee61b1a1507"
+					name: "leftEye"
+					display_name: "leftEye"
+					id: "inputs:leftEye"
+					type_hash: "c0f0b0d37d0844de"
+					edit_type_hash: "c0f0b0d37d0844de"
+					public: true
+				}
+				{
+					__uuid: "30772d2e-2488-49d2-6fec-7e48e3f406e7"
+					name: "rightEye"
+					display_name: "rightEye"
+					id: "inputs:rightEye"
+					type_hash: "c0f0b0d37d0844de"
+					edit_type_hash: "c0f0b0d37d0844de"
+					public: true
+				}
+			]
+			outputs: [
+				{
+					__uuid: "b5cde72f-cfab-4a40-b4dc-0a426195ee6f"
+					name: "surface"
+					display_name: "surface"
+					id: "outputs:mtlx:surface"
+					type_hash: "c3f642cf65c817b8"
+					edit_type_hash: "c3f642cf65c817b8"
+				}
+				{
+					__uuid: "8909d4b1-553d-55c0-8e7e-a0d8d3efdebc"
+					name: "vertex"
+					display_name: "Geometry Modifier"
+					id: "outputs:realitykit:vertex"
+					type_hash: "84dbff90ce229699"
+					edit_type_hash: "84dbff90ce229699"
+					order: 1
+				}
+			]
+		}
+	}
+}
+descriptor: {
+	__uuid: "b37ec020-9e55-fcb8-2ddd-6fc30f8b2ceb"
+}
+__asset_uuid: "36323ce8-c013-d67e-7fa4-ce30a993cd1d"
+__asset_thumbnail: {
+	__uuid: "9aeeef7a-d937-fbd4-bd97-ceabfaf59852"
+}

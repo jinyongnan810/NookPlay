@@ -1,0 +1,31 @@
+__type: "tm_texture"
+__uuid: "e569cbf5-f32d-b0e9-fdd3-8d0974094cfb"
+source_filename: "/Users/kin/Documents/GitHub/NookPlay/Packages/RealityKitContent/Sources/RealityKitContent/RealityKitContent.rkassets/MaplePlywood.usdz[0/plywood_maple_n.png]"
+source_texture: "91095026-fe90-d3f8-daa6-3fafaeb6ea73"
+transform: "f964a6200d2621e6"
+transform_settings: {
+	__uuid: "e9dcdec8-091e-1b91-575d-d9a9c2a1564e"
+	__prototype_type: "tm_creation_graph"
+	__prototype_uuid: "6de37682-e96f-d4e9-4bdf-a9f8c9653985"
+	graph: {
+		__uuid: "ed18ecb4-ca23-c4f9-3f82-93561ce05ad9"
+		__prototype_type: "tm_graph"
+		__prototype_uuid: "a2059374-2cf7-1cbe-3796-cc8ee2675a9d"
+		interface: {
+			__uuid: "658813b6-bd3e-de94-069f-1a566ba3be0f"
+			__prototype_type: "tm_graph_interface"
+			__prototype_uuid: "92007456-5a32-a930-d8a5-fa6960fb19dc"
+		}
+	}
+}
+color_space: {
+	__uuid: "7a27e954-9746-8789-8c97-f951135e8bac"
+	transfer_function: 1
+}
+__asset_uuid: "0e631674-f3ad-dd53-f127-5701123fec73"
+__asset_labels: [
+	"e4bec38d8f73f423"
+]
+__asset_thumbnail: {
+	__uuid: "53fdc62f-e434-6b3f-e96f-57f90a954052"
+}

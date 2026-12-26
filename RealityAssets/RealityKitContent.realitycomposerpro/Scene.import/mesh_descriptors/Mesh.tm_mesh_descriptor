@@ -1,0 +1,66 @@
+__type: "tm_mesh_descriptor"
+__uuid: "d310cf8d-acc2-9407-e934-5d6aaff0db44"
+vertex_count: 625
+face_vertex_counts: {
+	__uuid: "31c0a04a-69de-7b9e-bc5f-0406b3440639"
+	data: "b1577709-29d2-25e2-6a64-962b7e222351"
+	format: 83886112
+	value_count: 576
+}
+indices: {
+	__uuid: "a4c9be5c-2020-dad6-101d-bcf8d1fc5a4d"
+	data: "a6bc6509-5f32-2721-c43c-37ef12a2d414"
+	format: 83886112
+	value_count: 2304
+}
+attributes: [
+	{
+		__uuid: "102ee873-2e7c-eea4-496f-9e2b3803c336"
+		name: "points"
+		interpolation: 2
+		semantic: 1
+		values: {
+			__uuid: "9db4c30d-d7d8-6055-60c9-dc557d35b145"
+			data: "85528203-7168-b97d-3394-c6f690e37943"
+			format: 16910368
+			value_count: 625
+		}
+	}
+	{
+		__uuid: "e8366b86-6f27-77c4-5905-27af1648b647"
+		name: "primvars:attenuationUV"
+		interpolation: 3
+		semantic: 5
+		values: {
+			__uuid: "cb3e894e-7d8e-31c8-cc09-21d3e06b8d1c"
+			data: "cdbf6208-d65f-a664-6628-8b1ae845fefc"
+			format: 16779296
+			value_count: 2304
+		}
+	}
+	{
+		__uuid: "bef1b524-87e3-32e3-ab5d-825ebd14d0c8"
+		name: "primvars:emissionUV"
+		interpolation: 3
+		semantic: 5
+		values: {
+			__uuid: "206d6651-ca81-68f1-be1e-4c3ed994ffa2"
+			data: "43cdf701-b254-8b4c-40e2-20bca4518e39"
+			format: 16779296
+			value_count: 2304
+		}
+	}
+	{
+		__uuid: "bb744c40-d3fc-8a17-5a7c-39c23c2e08cb"
+		name: "primvars:st"
+		interpolation: 3
+		semantic: 5
+		values: {
+			__uuid: "265197d6-3a2b-1594-5d18-4dad170f815d"
+			data: "4a33dc0d-6b64-7097-e465-77d46e9d26af"
+			format: 16779296
+			value_count: 2304
+		}
+	}
+]
+__asset_uuid: "bdda83bf-1430-dcd4-8bc3-0b9747176e2f"

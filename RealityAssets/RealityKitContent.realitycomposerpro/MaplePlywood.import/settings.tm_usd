@@ -1,0 +1,65 @@
+__type: "tm_usd_asset"
+__uuid: "4eefbc14-486f-22d7-bc4e-8bffef9aaf4f"
+source_path: "/Users/kin/Documents/GitHub/NookPlay/Packages/RealityKitContent/Sources/RealityKitContent/RealityKitContent.rkassets/MaplePlywood.usdz"
+settings: [
+	{
+		__type: "tm_scene_optimizer"
+		__uuid: "6930d68d-cf23-4475-b33d-9d1c515dca22"
+		settings: {
+			__uuid: "7957b5ae-e48d-3275-5829-58ffbb77dfb7"
+			graph: {
+				__uuid: "a335028e-c6d6-9bf2-1afa-57740ffdcf1b"
+				interface: {
+					__uuid: "365cc00a-707b-2f83-fe30-96b8249700e7"
+					inputs: [
+						{
+							__uuid: "e3a8f027-3a3a-1b64-7649-0018ce848e37"
+							name: "Merging Mode"
+							id: "scene_optimizer_settings__merging_mode"
+							value: {
+								__type: "tm_scene_optimizer_merging_mode"
+								__uuid: "b968b2e7-1adb-28dd-0cfa-c4a4643c8884"
+							}
+							public: true
+							order: 1
+						}
+						{
+							__uuid: "07bf6c24-3466-8352-8f08-021f84217e62"
+							name: "Entities to Keep"
+							id: "scene_optimizer_settings__keep_entities_list"
+							value: {
+								__type: "tm_scene_optimizer_keep_entities_list"
+								__uuid: "a1259a0c-e3bb-79e0-a043-22db99f0c16b"
+							}
+							public: true
+							order: 2
+						}
+					]
+				}
+			}
+		}
+	}
+	{
+		__type: "tm_lod_generator"
+		__uuid: "8ad83318-ac47-adb8-5dad-43843ddf6891"
+	}
+]
+pro_settings: [
+	{
+		__type: "tm_usd_purpose_settings"
+		__uuid: "1abe421b-50c0-5c45-8595-fe44aa8e8c49"
+	}
+	{
+		__type: "tm_usd_dev_settings"
+		__uuid: "102f7d39-7a18-d4a2-353e-555199ec4f42"
+		mesh_creation_graph: "feefd623-b26a-6155-97b0-2dd807e0e1c3"
+	}
+]
+variants: [
+	{
+		__uuid: "5d33c350-55db-d542-cf41-7b2ac9fae932"
+		name: "Default"
+		session: "b1ff5836-ff67-4482-638d-6e32dbba80fd"
+	}
+]
+__asset_uuid: "c41ef848-3ef5-6a18-553a-abf063dac7fb"

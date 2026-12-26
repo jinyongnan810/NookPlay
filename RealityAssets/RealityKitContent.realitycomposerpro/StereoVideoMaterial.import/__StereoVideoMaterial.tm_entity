@@ -1,0 +1,43 @@
+__type: "tm_entity"
+__uuid: "2e17a347-b09f-6f0d-1170-804a29c3292e"
+name: "/"
+components: [
+	{
+		__type: "tm_transform_component"
+		__uuid: "0a36179b-88ee-a285-caf0-8e61a306d882"
+		local_position_double: {
+			__uuid: "3d3c3e7f-d6e0-5d30-d188-3cd17f8ad055"
+		}
+		local_rotation: {
+			__uuid: "50fa4d42-a088-9852-8c9c-5ea0ea61fe39"
+		}
+		local_scale: {
+			__uuid: "630c6b19-c5f4-751a-8c89-971731c31832"
+		}
+	}
+]
+children: [
+	{
+		__uuid: "12828bf2-6da4-aa72-917f-c8a03af2c439"
+		name: "Root"
+		components: [
+			{
+				__type: "tm_transform_component"
+				__uuid: "62c3a4d4-22e1-0c8a-1c84-07ac0709e326"
+				local_position_double: {
+					__uuid: "f36a04e7-779a-2ad5-c712-c3cd34550875"
+				}
+				local_rotation: {
+					__uuid: "83588188-a9f2-a331-1d39-0455d74ee9fb"
+				}
+				local_scale: {
+					__uuid: "75daa9d3-6b84-a543-932a-457c82e33cc5"
+				}
+			}
+		]
+	}
+]
+__asset_uuid: "7a5d21d1-63ca-c8f9-c873-c23b918555a9"
+__asset_labels: [
+	"2cbc16a459dc040f"
+]

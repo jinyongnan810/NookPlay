@@ -1,0 +1,20 @@
+__type: "tm_mesh_resource"
+__uuid: "8904529a-2775-52d1-857a-6385beec3c67"
+models: [
+	{
+		__uuid: "13bfd5be-98e9-405c-78ee-02ce0a54c3cb"
+		name: "Mesh"
+		geometry: "7e75b67a-1bb4-e341-c4aa-a9de87e015b8"
+		bounds_min: {
+			__uuid: "2d0c939e-4518-f710-1375-6161ae2e516f"
+			x: -2.5
+			z: -2
+		}
+		bounds_max: {
+			__uuid: "3b038403-6ddf-c309-2546-1f09d6a3f7ec"
+			x: 2.5
+			z: 3
+		}
+	}
+]
+__asset_uuid: "116dce6a-a464-21ec-4527-8974c748ea46"

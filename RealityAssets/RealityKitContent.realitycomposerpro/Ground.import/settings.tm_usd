@@ -1,0 +1,76 @@
+__type: "tm_usd_asset"
+__uuid: "303867ed-ae1a-ee51-2a69-39f4aaee4d06"
+source_path: "/Users/kin/Documents/GitHub/NookPlay/Packages/RealityKitContent/Sources/RealityKitContent/RealityKitContent.rkassets/Ground.usda"
+settings: [
+	{
+		__type: "tm_scene_optimizer"
+		__uuid: "2c96a8d4-d5e2-2660-9686-77012f1bd298"
+		settings: {
+			__uuid: "c2dca76b-3ae7-8970-bf32-c6b512e7087e"
+			graph: {
+				__uuid: "82e6ef9a-b8a3-5cc3-6363-746802591d42"
+				interface: {
+					__uuid: "dcf6c87a-e64f-ac20-24dc-b0a01d91e761"
+					inputs: [
+						{
+							__uuid: "6cb5c31e-8c98-0865-77b0-2bab6cda590b"
+							name: "Merging Mode"
+							id: "scene_optimizer_settings__merging_mode"
+							value: {
+								__type: "tm_scene_optimizer_merging_mode"
+								__uuid: "dca045a6-d261-dbc0-783c-84321562cba2"
+							}
+							public: true
+							order: 1
+						}
+						{
+							__uuid: "ac701986-0a1d-fcd6-58f3-b3352b719391"
+							name: "Entities to Keep"
+							id: "scene_optimizer_settings__keep_entities_list"
+							value: {
+								__type: "tm_scene_optimizer_keep_entities_list"
+								__uuid: "736246fd-a3d7-5564-7ecf-6b602f6650b6"
+								entities: [
+									{
+										__uuid: "eb0c4203-dda1-007b-b8ff-caae77a1e892"
+										name: "/"
+										keep_children: true
+									}
+								]
+							}
+							public: true
+							order: 2
+						}
+					]
+				}
+			}
+		}
+		output: "3f92ebff-f403-daf1-8b81-033bd10f82ba"
+	}
+	{
+		__type: "tm_lod_generator"
+		__uuid: "11092b7e-a158-d366-8ee8-d37a4bfa05eb"
+		cached_root_id: "52d51f41-56db-5240-ff6e-f1b92655da08"
+	}
+]
+pro_settings: [
+	{
+		__type: "tm_usd_purpose_settings"
+		__uuid: "bb9d4383-dc94-f871-af2e-5d625378a686"
+	}
+	{
+		__type: "tm_usd_dev_settings"
+		__uuid: "3de30e61-f810-8a34-6d5d-d12453f4e920"
+		mesh_creation_graph: "feefd623-b26a-6155-97b0-2dd807e0e1c3"
+	}
+]
+variants: [
+	{
+		__uuid: "7dea31df-b756-2606-71e9-b234e60d2f0f"
+		name: "Default"
+		root_entity: "fda107a3-1dbc-6e39-239d-37724896185d"
+		proxy_entity: "d46e4655-f9dc-1536-e054-7d4407050f85"
+		session: "1083d172-e1c8-ce85-c37a-c16de770ef6a"
+	}
+]
+__asset_uuid: "711b03fc-6312-5c44-b183-5aeb5abd1ab7"

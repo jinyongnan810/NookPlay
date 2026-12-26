@@ -13,17 +13,28 @@ import Foundation
 import Metal
 import QuartzCore
 import RealityKit
-import RealityKitContent
 
 /// Extracts decoded frames from `AVPlayer` and splits side-by-side stereo halves into RealityKit textures.
 @MainActor
 final class StereoVideoRenderer {
+    /// Error thrown when the exported stereo material asset does not contain a shader graph material.
+    private enum StereoMaterialLoadError: LocalizedError {
+        /// No `ShaderGraphMaterial` was found on the exported carrier entity hierarchy.
+        case missingShaderGraphMaterial
+
+        /// Human-readable description of the loading failure.
+        var errorDescription: String? {
+            switch self {
+            case .missingShaderGraphMaterial:
+                "StereoVideoMaterial.reality did not contain a ShaderGraphMaterial."
+            }
+        }
+    }
+
     // MARK: Constants
 
-    /// Material path inside the `RealityKitContent` asset bundle.
-    private static let materialPath = "/Root/StereoVideoMaterial"
-    /// Scene filename containing the stereo video material graph.
-    private static let materialSceneName = "StereoVideoMaterial.usda"
+    /// Exported `.reality` resource name containing the stereo video material carrier entity.
+    private static let materialEntityName = "StereoVideoMaterial"
     /// Shader parameter name receiving the left-eye texture.
     private static let leftEyeParameter = "leftEye"
     /// Shader parameter name receiving the right-eye texture.
@@ -79,14 +90,10 @@ final class StereoVideoRenderer {
     ///   - player: The active `AVPlayer` streaming or playing the video.
     ///   - entity: The inward-facing dome `ModelEntity` receiving the material.
     func attach(player: AVPlayer, to entity: ModelEntity) async throws {
-        // Step 1: Load the RealityKitContent stereo material once (keep default `writesDepth = true`
+        // Step 1: Load the exported stereo shader graph material once (keep default `writesDepth = true`
         // because visionOS `.full` immersion requires depth writes for the dome surface).
         if stereoMaterial == nil {
-            stereoMaterial = try await ShaderGraphMaterial(
-                named: Self.materialPath,
-                from: Self.materialSceneName,
-                in: realityKitContentBundle
-            )
+            stereoMaterial = try await loadStereoMaterial()
         }
 
         // Step 2: Store references and attach `AVPlayerItemVideoOutput` to the current item.
@@ -214,6 +221,35 @@ final class StereoVideoRenderer {
     }
 
     // MARK: Helpers
+
+    /// Loads the exported carrier entity and extracts its embedded `ShaderGraphMaterial`.
+    private func loadStereoMaterial() async throws -> ShaderGraphMaterial {
+        let carrier = try await Entity(named: Self.materialEntityName)
+        guard let material = findShaderGraphMaterial(in: carrier) else {
+            throw StereoMaterialLoadError.missingShaderGraphMaterial
+        }
+
+        return material
+    }
+
+    /// Recursively searches an entity hierarchy for the first `ShaderGraphMaterial`.
+    private func findShaderGraphMaterial(in entity: Entity) -> ShaderGraphMaterial? {
+        if let materials = entity.components[ModelComponent.self]?.materials {
+            for material in materials {
+                if let shaderMaterial = material as? ShaderGraphMaterial {
+                    return shaderMaterial
+                }
+            }
+        }
+
+        for child in entity.children {
+            if let shaderMaterial = findShaderGraphMaterial(in: child) {
+                return shaderMaterial
+            }
+        }
+
+        return nil
+    }
 
     /// Attaches a Metal-compatible BGRA video output to the supplied player item.
     private func attachVideoOutputIfNeeded(to item: AVPlayerItem?) {

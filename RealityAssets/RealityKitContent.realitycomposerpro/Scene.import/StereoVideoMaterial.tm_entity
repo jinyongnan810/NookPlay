@@ -1,0 +1,76 @@
+__type: "tm_entity"
+__uuid: "ab187e4d-2178-bf09-9a5b-dd27297fb347"
+name: ""
+components: [
+	{
+		__type: "tm_transform_component"
+		__uuid: "356a38e9-3ef3-5193-1c86-423c26cd2b2e"
+		local_position_double: {
+			__uuid: "62b6ac4a-4d59-fc65-fb30-c86966ac6f99"
+		}
+		local_rotation: {
+			__uuid: "a15fe380-5ff4-67e7-ed91-9e00580fb5aa"
+		}
+		local_scale: {
+			__uuid: "3e7e0a32-daf6-ce35-0592-1d96cd45cef5"
+		}
+	}
+]
+children: [
+	{
+		__uuid: "80d109b4-8b6f-fffd-6a3b-aa0601838a48"
+		__prototype_type: "tm_entity"
+		__prototype_uuid: "0c9824e6-8fb4-d84b-86a5-1715a66111dc"
+		name: "plane"
+		components__instantiated: [
+			{
+				__type: "tm_transform_component"
+				__uuid: "3b5fff01-364c-738b-dd2d-9d7136f7d19d"
+				__prototype_type: "tm_transform_component"
+				__prototype_uuid: "a71ca073-89e6-4269-e5be-b2ade41c9268"
+				local_position_double: {
+					__uuid: "e19f45f5-a5bd-315e-3e9d-02572b71d959"
+					__prototype_type: "tm_position_double"
+					__prototype_uuid: "9027b155-231a-6602-5e82-09c7c456dc04"
+				}
+				local_rotation: {
+					__uuid: "7ef1f57c-c24e-6a5f-1463-f2d6155ced22"
+					__prototype_type: "tm_rotation"
+					__prototype_uuid: "17e3d4c4-9392-fe4e-86f0-16893f598155"
+				}
+				local_scale: {
+					__uuid: "87f10a13-dae0-27dc-78cd-567b52fdaef6"
+					__prototype_type: "tm_scale"
+					__prototype_uuid: "70f4269f-c704-9af8-5702-1709f4b93259"
+				}
+			}
+			{
+				__type: "tm_model_component"
+				__uuid: "c58f98cb-7edb-f48c-ea1f-2344e0806ad7"
+				__prototype_type: "tm_model_component"
+				__prototype_uuid: "d063fb95-148e-21b6-de51-592631d75642"
+				mesh_resource: {
+					__type: "tm_plane_mesh_resource"
+					__uuid: "b4b8d546-73a0-b3b9-9d23-0fb312131b93"
+					__prototype_type: "tm_plane_mesh_resource"
+					__prototype_uuid: "fb791c6d-5553-acc8-61e0-ebead6ed89ce"
+				}
+				materials__instantiated: [
+					{
+						__uuid: "7abc9b0d-72d1-3930-84fe-7a6e0f3bbf95"
+						__prototype_type: "tm_model_component_material"
+						__prototype_uuid: "3dbd59be-f58b-b4e7-3372-64ab93d307bd"
+						material: "276109fb-8d15-b580-6125-d25a7cb4ff29"
+					}
+				]
+			}
+		]
+	}
+]
+child_sort_values: [
+	{
+		__uuid: "50578841-e29a-94ff-1ca2-4b9f6161759c"
+		child: "80d109b4-8b6f-fffd-6a3b-aa0601838a48"
+	}
+]
+__asset_uuid: "a1ba70fb-0f48-92ca-c76a-6108cbfb75f4"

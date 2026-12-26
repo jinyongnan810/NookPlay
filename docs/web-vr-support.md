@@ -55,7 +55,7 @@ When a video does not pass these checks, fullscreen calls fall through untouched
 2. **GPU Frame Splitting (`StereoVideoRenderer`)**
    - Attaches `AVPlayerItemVideoOutput` requesting Metal-compatible `kCVPixelFormatType_32BGRA` buffers with `suppressesPlayerRendering = true`.
    - On each RealityKit `SceneEvents.Update`, checks for a new frame and splits the left and right halves using Core Image (`CIContext(mtlDevice:)`) into two `bgra8Unorm_srgb` `LowLevelTexture` instances inside a single Metal command buffer.
-   - Binds both eye textures to `/Root/StereoVideoMaterial` (`StereoVideoMaterial.usda`), which switches per eye and uses an unlit shader.
+   - Binds both eye textures to the exported `StereoVideoMaterial` shader graph (`NookPlay/Resources/StereoVideoMaterial.reality`), which switches per eye and uses an unlit shader.
    - Keeps the material's default `writesDepth = true`, which is required for proper full-dome rendering inside visionOS `.full` immersion.
 
 ## Controls, Gestures & UX

@@ -1,0 +1,149 @@
+__type: "tm_entity"
+__uuid: "abfe2664-ddce-a0e1-3d5a-5ddcd3bc03c9"
+name: "/"
+components: [
+	{
+		__type: "tm_transform_component"
+		__uuid: "8f96db5a-9b64-70c6-b4b3-4fdff6b5da00"
+		local_position_double: {
+			__uuid: "5dd436e1-1b01-6fb2-e9cf-5898e282ac3f"
+		}
+		local_rotation: {
+			__uuid: "13291df1-f36f-3743-fbfd-d0888edae333"
+		}
+		local_scale: {
+			__uuid: "b814879a-5704-d300-4cb6-8e1e58675ec4"
+		}
+	}
+]
+children: [
+	{
+		__uuid: "d2175481-e8d4-d88c-f577-fea0422c7e23"
+		name: "Root"
+		components: [
+			{
+				__type: "tm_transform_component"
+				__uuid: "8995e34f-ea2d-f73e-39d5-b4cc15ec782d"
+				local_position_double: {
+					__uuid: "94580532-0b86-46c3-97ed-02124d03d4c4"
+				}
+				local_rotation: {
+					__uuid: "0dc41f3f-7ff5-2f3e-d81d-5cda6a9a4c43"
+				}
+				local_scale: {
+					__uuid: "94a48dd8-3882-148a-e0c9-6eea86d28b5a"
+				}
+			}
+		]
+		children: [
+			{
+				__uuid: "82f9d617-d82e-08d4-565f-edbf09bf2787"
+				name: "Video_Dock"
+				components: [
+					{
+						__type: "tm_transform_component"
+						__uuid: "f39bb0a4-2cd7-39c0-1fe0-f123e34455d3"
+						local_position_double: {
+							__uuid: "0b1632a7-2734-c43d-7d22-6969278fb3c3"
+							y: 8
+							z: -22
+						}
+						local_rotation: {
+							__uuid: "962f50e5-6658-8513-9289-e04efce58c71"
+						}
+						local_scale: {
+							__uuid: "9731c963-daa7-1d8a-1f7f-1065b4428682"
+						}
+					}
+				]
+				children: [
+					{
+						__uuid: "bcc5484d-acdb-b111-17d3-ed7995cdcac3"
+						name: "Player"
+						components: [
+							{
+								__type: "tm_transform_component"
+								__uuid: "931187b8-4064-a043-97be-82523181547a"
+								local_position_double: {
+									__uuid: "69ccf031-0df7-740f-47c3-6304111b2a66"
+								}
+								local_rotation: {
+									__uuid: "da2a101d-fc0e-353c-f855-d8bd84c40f45"
+								}
+								local_scale: {
+									__uuid: "4aaa35a4-d79b-8399-d38d-daa7cde98477"
+								}
+							}
+							{
+								__type: "tm_docking_region_component"
+								__uuid: "b482486f-2937-0f31-8e2a-f56891aaad52"
+								docking_region_width: 30
+								docking_region_preview_video: "../../../../Volumes/Extreme SSD/music/The Cranberries/The Cranberries Stars E11.mp4"
+							}
+						]
+					}
+				]
+			}
+			{
+				__uuid: "71a763df-7483-a149-2dc4-834109bfd5f1"
+				name: "Ground"
+				components: [
+					{
+						__type: "tm_transform_component"
+						__uuid: "4f401f68-720a-a850-692c-467fdd521cc6"
+						local_position_double: {
+							__uuid: "7fa46a66-bc72-bc5e-8533-caef861276be"
+						}
+						local_rotation: {
+							__uuid: "74ad6621-9233-53f5-5b75-963caa89472b"
+						}
+						local_scale: {
+							__uuid: "8a087d8d-a811-f5d2-37b7-0a3e71729ee0"
+						}
+					}
+				]
+				children: [
+					{
+						__uuid: "cd513c73-b39d-9d51-f999-277785e71f6d"
+						name: "Mesh"
+						components: [
+							{
+								__type: "tm_transform_component"
+								__uuid: "f13679bd-84ad-dc61-2139-3546f7bdd149"
+								local_position_double: {
+									__uuid: "ea69a148-88bf-ef9a-2ad1-3f6096ef64a0"
+								}
+								local_rotation: {
+									__uuid: "7723ec56-9b02-7425-1a60-1648f9c3874d"
+								}
+								local_scale: {
+									__uuid: "7a6f668b-c4ab-86b9-c47d-c04aaa489290"
+								}
+							}
+							{
+								__type: "tm_model_component"
+								__uuid: "4f649c8d-8b77-9dd1-3302-f8e4427f12ad"
+								mesh_resource: {
+									__type: "tm_mesh_resource_reference"
+									__uuid: "4815c30c-fdfe-bdf8-9bf5-ab8274f362a4"
+									mesh_resource: "3c66c879-bce5-3842-1ecd-3ab590bc5ad7"
+								}
+								materials: [
+									{
+										__uuid: "00587227-db46-eca8-95a7-dbdcf925e03b"
+										name: "Mesh"
+										material: "32001577-c11a-88ec-0335-38a82649399c"
+									}
+								]
+							}
+						]
+					}
+				]
+			}
+		]
+	}
+]
+__asset_uuid: "f17175f3-336b-c720-3d42-07b856ecd847"
+__asset_labels: [
+	"2cbc16a459dc040f"
+]

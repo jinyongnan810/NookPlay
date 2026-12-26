@@ -1,0 +1,43 @@
+__type: "tm_entity"
+__uuid: "65b43be0-ba20-93fe-6810-bfe60bb8caa1"
+name: "/"
+components: [
+	{
+		__type: "tm_transform_component"
+		__uuid: "2271bd45-e45d-29d9-aded-4a9ba3a38506"
+		local_position_double: {
+			__uuid: "c7ca7c28-24f5-3671-73cd-0c4b7864736a"
+		}
+		local_rotation: {
+			__uuid: "0730b0f8-f36e-5322-61d7-7ca488990aa2"
+		}
+		local_scale: {
+			__uuid: "4500fd2b-f648-979f-9057-3db9f72a5b03"
+		}
+	}
+]
+children: [
+	{
+		__uuid: "1f3b1886-488d-cbe3-cc4b-59f4a64b4a20"
+		name: "Root"
+		components: [
+			{
+				__type: "tm_transform_component"
+				__uuid: "3f5e1dbc-4be1-659e-57af-3fc84bc855a2"
+				local_position_double: {
+					__uuid: "cece63c4-8e1f-fe37-0e6e-fdc7afb35bfb"
+				}
+				local_rotation: {
+					__uuid: "ee954bbf-4421-fd26-02fd-15603bd826cf"
+				}
+				local_scale: {
+					__uuid: "b19f9036-196a-7096-61cd-5e527525c429"
+				}
+			}
+		]
+	}
+]
+__asset_uuid: "884c3227-e525-1b99-6fdc-5144fbbbb6c1"
+__asset_labels: [
+	"2cbc16a459dc040f"
+]
