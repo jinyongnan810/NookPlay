@@ -150,74 +150,80 @@ final class StereoVideoRenderer {
         let itemTime = videoOutput.itemTime(forHostTime: CACurrentMediaTime())
         guard itemTime.isValid,
               videoOutput.hasNewPixelBuffer(forItemTime: itemTime),
-              let pixelBuffer = videoOutput.copyPixelBuffer(forItemTime: itemTime, itemTimeForDisplay: nil)
+              let readOnlyBuffer = videoOutput.pixelBufferAndDisplayTime(forItemTime: itemTime).pixelBuffer
         else {
             return
         }
 
-        // Step 3: Ensure left/right `LowLevelTexture` instances match the decoded eye resolution.
-        let fullWidth = CVPixelBufferGetWidth(pixelBuffer)
-        let fullHeight = CVPixelBufferGetHeight(pixelBuffer)
-        let halfWidth = fullWidth / 2
-        guard halfWidth > 0, fullHeight > 0 else {
-            return
-        }
-
-        let eyeSize = CGSize(width: halfWidth, height: fullHeight)
-        if eyeSize != currentEyeSize || leftEyeTexture == nil || rightEyeTexture == nil {
-            do {
-                try recreateEyeTextures(size: eyeSize)
-            } catch {
-                #if DEBUG
-                    print("=== STEREO VR ERROR === Failed to create eye textures:", error)
-                #endif
+        // Step 3: Access the read-only pixel buffer safely to resize textures and render both eyes.
+        readOnlyBuffer.withUnsafeBuffer { pixelBuffer in
+            let fullWidth = CVPixelBufferGetWidth(pixelBuffer)
+            let fullHeight = CVPixelBufferGetHeight(pixelBuffer)
+            let halfWidth = fullWidth / 2
+            guard halfWidth > 0, fullHeight > 0 else {
                 return
             }
-        }
 
-        guard let leftEyeTexture,
-              let rightEyeTexture,
-              let commandBuffer = commandQueue.makeCommandBuffer()
-        else {
-            return
-        }
-
-        // Step 4: Crop the side-by-side frame and render both eyes in one command buffer.
-        let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
-        let leftRect = CGRect(x: 0, y: 0, width: halfWidth, height: fullHeight)
-        let rightRect = CGRect(x: halfWidth, y: 0, width: halfWidth, height: fullHeight)
-
-        let leftImage = ciImage.cropped(to: leftRect)
-        let rightImage = ciImage
-            .cropped(to: rightRect)
-            .transformed(by: CGAffineTransform(translationX: -CGFloat(halfWidth), y: 0))
-
-        let leftMetalTexture = leftEyeTexture.replace(using: commandBuffer)
-        let rightMetalTexture = rightEyeTexture.replace(using: commandBuffer)
-
-        renderImage(
-            leftImage,
-            to: leftMetalTexture,
-            using: ciContext,
-            commandBuffer: commandBuffer,
-            colorSpace: srgbColorSpace
-        )
-        renderImage(
-            rightImage,
-            to: rightMetalTexture,
-            using: ciContext,
-            commandBuffer: commandBuffer,
-            colorSpace: srgbColorSpace
-        )
-
-        commandBuffer.commit()
-
-        #if DEBUG
-            if !didLogFirstFrame {
-                didLogFirstFrame = true
-                print("=== STEREO VR === First SBS frame rendered: \(fullWidth)x\(fullHeight) (eye \(halfWidth)x\(fullHeight))")
+            let eyeSize = CGSize(width: halfWidth, height: fullHeight)
+            if eyeSize != currentEyeSize || leftEyeTexture == nil || rightEyeTexture == nil {
+                do {
+                    try recreateEyeTextures(size: eyeSize)
+                } catch {
+                    #if DEBUG
+                        print("=== STEREO VR ERROR === Failed to create eye textures:", error)
+                    #endif
+                    return
+                }
             }
-        #endif
+
+            guard let leftEyeTexture,
+                  let rightEyeTexture,
+                  let commandBuffer = commandQueue.makeCommandBuffer()
+            else {
+                return
+            }
+
+            // Step 4: Crop the side-by-side frame and render both eyes in one command buffer.
+            let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
+            let leftRect = CGRect(x: 0, y: 0, width: halfWidth, height: fullHeight)
+            let rightRect = CGRect(x: halfWidth, y: 0, width: halfWidth, height: fullHeight)
+
+            let leftImage = ciImage.cropped(to: leftRect)
+            let rightImage = ciImage
+                .cropped(to: rightRect)
+                .transformed(by: CGAffineTransform(translationX: -CGFloat(halfWidth), y: 0))
+
+            let leftMetalTexture = leftEyeTexture.replace(using: commandBuffer)
+            let rightMetalTexture = rightEyeTexture.replace(using: commandBuffer)
+
+            renderImage(
+                leftImage,
+                to: leftMetalTexture,
+                using: ciContext,
+                commandBuffer: commandBuffer,
+                colorSpace: srgbColorSpace
+            )
+            renderImage(
+                rightImage,
+                to: rightMetalTexture,
+                using: ciContext,
+                commandBuffer: commandBuffer,
+                colorSpace: srgbColorSpace
+            )
+
+            // Keep the read-only pixel buffer alive until the GPU finishes reading it.
+            commandBuffer.addCompletedHandler { _ in
+                _ = readOnlyBuffer
+            }
+            commandBuffer.commit()
+
+            #if DEBUG
+                if !didLogFirstFrame {
+                    didLogFirstFrame = true
+                    print("=== STEREO VR === First SBS frame rendered: \(fullWidth)x\(fullHeight) (eye \(halfWidth)x\(fullHeight))")
+                }
+            #endif
+        }
     }
 
     // MARK: Helpers
@@ -263,10 +269,10 @@ final class StereoVideoRenderer {
             return
         }
 
-        let attributes: [String: Any] = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-            kCVPixelBufferMetalCompatibilityKey as String: true,
-        ]
+        let attributes = CVPixelBufferAttributes(
+            pixelFormatTypes: [CVPixelFormatType(rawValue: kCVPixelFormatType_32BGRA)],
+            compatibility: [.metalTexture]
+        )
         let output = AVPlayerItemVideoOutput(pixelBufferAttributes: attributes)
         output.suppressesPlayerRendering = true
         item.add(output)

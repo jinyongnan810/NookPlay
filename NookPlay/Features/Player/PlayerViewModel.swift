@@ -239,7 +239,7 @@ final class PlayerViewModel: Identifiable {
                 case .failed:
                     #if DEBUG
                         print("=== PLAYER ITEM FAILED ===", item.error ?? "unknown error")
-                        if let errorLog = item.errorLog() {
+                        if let errorLog = await item.errorLog {
                             for event in errorLog.events {
                                 print(
                                     "=== PLAYER ERROR EVENT === status:",
@@ -337,7 +337,7 @@ final class PlayerViewModel: Identifiable {
         }
 
         endObserver = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime,
+            forName: AVPlayerItem.didPlayToEndTimeNotification,
             object: item,
             queue: .main
         ) { [weak self] _ in
