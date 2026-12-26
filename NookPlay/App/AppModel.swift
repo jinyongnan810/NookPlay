@@ -18,6 +18,8 @@ enum AppTab: Hashable {
     case web
     /// Local network DLNA/UPnP media servers.
     case mediaServer
+    /// Live screen and audio receiver for NookPlay Sender on macOS.
+    case mac
 }
 
 /// A navigation payload for an opened web browser destination.
@@ -43,6 +45,8 @@ final class AppModel {
     static let playerImmersiveSpaceID = "player-immersive-space"
     /// The scene identifier for website-provided immersive environments.
     static let webImmersiveSpaceID = "web-immersive-space"
+    /// The scene identifier for live Mac desktop/app projection in Void Space.
+    static let macImmersiveSpaceID = "mac-immersive-space"
 
     // MARK: Observable State
 
@@ -83,6 +87,12 @@ final class AppModel {
     var activeWebImmersiveEnvironment: WKImmersiveEnvironment?
     /// Whether the website immersive space scene is currently visible.
     var isWebImmersiveSpacePresented = false
+    /// The active live Mac streaming session, if one is open.
+    var activeMacStreamSession: MacStreamSession?
+    /// Whether the fullscreen Mac stream window cover is currently presented.
+    var isMacStreamPresented = false
+    /// Whether the Mac stream immersive space scene is currently visible.
+    var isMacImmersiveSpacePresented = false
 
     // MARK: Private State
 
@@ -302,5 +312,30 @@ final class AppModel {
         Task {
             await webViewToNotify.dismissImmersiveEnvironment()
         }
+    }
+
+    // MARK: Mac Stream
+
+    /// Starts a live receiver session for the selected Mac sender and presents it fullscreen.
+    func presentMacStream(for sender: DiscoveredMacSender) {
+        let session = MacStreamSession(sender: sender)
+        activeMacStreamSession = session
+        isMacStreamPresented = true
+    }
+
+    /// Updates app state when the Mac stream immersive space opens or closes.
+    func setMacImmersiveSpacePresented(_ isPresented: Bool) {
+        isMacImmersiveSpacePresented = isPresented
+    }
+
+    /// Ends the active Mac stream session if it matches the dismissed session instance.
+    func endMacStream(for session: MacStreamSession) {
+        guard activeMacStreamSession === session else {
+            return
+        }
+
+        isMacStreamPresented = false
+        isMacImmersiveSpacePresented = false
+        activeMacStreamSession = nil
     }
 }

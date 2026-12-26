@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		3FC7CF0330DF7800003C774B /* NookPlayStreamProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = 3FC7CF0230DF7800003C774B /* NookPlayStreamProtocol */; };
+		3FC7CF0430DF7800003C774B /* NookPlayStreamProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = 3FC7CF0530DF7800003C774B /* NookPlayStreamProtocol */; };
 		3FCDD5832F6C0F0200B3E94C /* RealityKitContent in Frameworks */ = {isa = PBXBuildFile; productRef = 3FCDD5822F6C0F0200B3E94C /* RealityKitContent */; };
 /* End PBXBuildFile section */
 
@@ -21,6 +23,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		3FC7CEDC30DF771B003C774B /* NookPlaySender.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NookPlaySender.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		3FC7CF0130DF7800003C774B /* NookPlayStreamProtocol */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = NookPlayStreamProtocol; sourceTree = "<group>"; };
 		3FCDD57D2F6C0F0100B3E94C /* NookPlay.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NookPlay.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		3FCDD5812F6C0F0200B3E94C /* RealityKitContent */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = RealityKitContent; sourceTree = "<group>"; };
 		3FCDD58F2F6C0F0300B3E94C /* NookPlayTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NookPlayTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -28,6 +32,13 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		3FC7CEE830DF7733003C774B /* Exceptions for "NookPlaySender" folder in "NookPlaySender" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 3FC7CEDB30DF771B003C774B /* NookPlaySender */;
+		};
 		3FCDD5952F6C0F0300B3E94C /* Exceptions for "NookPlay" folder in "NookPlay" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -38,6 +49,14 @@
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		3FC7CEDD30DF771B003C774B /* NookPlaySender */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				3FC7CEE830DF7733003C774B /* Exceptions for "NookPlaySender" folder in "NookPlaySender" target */,
+			);
+			path = NookPlaySender;
+			sourceTree = "<group>";
+		};
 		3FCDD57F2F6C0F0100B3E94C /* NookPlay */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
@@ -54,10 +73,19 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		3FC7CED930DF771B003C774B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3FC7CF0330DF7800003C774B /* NookPlayStreamProtocol in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		3FCDD57A2F6C0F0100B3E94C /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				3FC7CF0430DF7800003C774B /* NookPlayStreamProtocol in Frameworks */,
 				3FCDD5832F6C0F0200B3E94C /* RealityKitContent in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -78,6 +106,7 @@
 				3FCDD57F2F6C0F0100B3E94C /* NookPlay */,
 				3FCDD5802F6C0F0200B3E94C /* Packages */,
 				3FCDD5922F6C0F0300B3E94C /* NookPlayTests */,
+				3FC7CEDD30DF771B003C774B /* NookPlaySender */,
 				3FCDD57E2F6C0F0100B3E94C /* Products */,
 				3FD1E62F2F75F70100051DDE /* AGENTS.md */,
 			);
@@ -88,6 +117,7 @@
 			children = (
 				3FCDD57D2F6C0F0100B3E94C /* NookPlay.app */,
 				3FCDD58F2F6C0F0300B3E94C /* NookPlayTests.xctest */,
+				3FC7CEDC30DF771B003C774B /* NookPlaySender.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -95,6 +125,7 @@
 		3FCDD5802F6C0F0200B3E94C /* Packages */ = {
 			isa = PBXGroup;
 			children = (
+				3FC7CF0130DF7800003C774B /* NookPlayStreamProtocol */,
 				3FCDD5812F6C0F0200B3E94C /* RealityKitContent */,
 			);
 			path = Packages;
@@ -103,6 +134,29 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		3FC7CEDB30DF771B003C774B /* NookPlaySender */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3FC7CEE430DF771C003C774B /* Build configuration list for PBXNativeTarget "NookPlaySender" */;
+			buildPhases = (
+				3FC7CED830DF771B003C774B /* Sources */,
+				3FC7CED930DF771B003C774B /* Frameworks */,
+				3FC7CEDA30DF771B003C774B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				3FC7CEDD30DF771B003C774B /* NookPlaySender */,
+			);
+			name = NookPlaySender;
+			packageProductDependencies = (
+				3FC7CF0230DF7800003C774B /* NookPlayStreamProtocol */,
+			);
+			productName = NookPlaySender;
+			productReference = 3FC7CEDC30DF771B003C774B /* NookPlaySender.app */;
+			productType = "com.apple.product-type.application";
+		};
 		3FCDD57C2F6C0F0100B3E94C /* NookPlay */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 3FCDD5962F6C0F0300B3E94C /* Build configuration list for PBXNativeTarget "NookPlay" */;
@@ -120,6 +174,7 @@
 			);
 			name = NookPlay;
 			packageProductDependencies = (
+				3FC7CF0530DF7800003C774B /* NookPlayStreamProtocol */,
 				3FCDD5822F6C0F0200B3E94C /* RealityKitContent */,
 			);
 			productName = NookPlay;
@@ -156,9 +211,12 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
-				LastSwiftUpdateCheck = 2630;
+				LastSwiftUpdateCheck = 2730;
 				LastUpgradeCheck = 2630;
 				TargetAttributes = {
+					3FC7CEDB30DF771B003C774B = {
+						CreatedOnToolsVersion = 27.3;
+					};
 					3FCDD57C2F6C0F0100B3E94C = {
 						CreatedOnToolsVersion = 26.3;
 					};
@@ -184,11 +242,19 @@
 			targets = (
 				3FCDD57C2F6C0F0100B3E94C /* NookPlay */,
 				3FCDD58E2F6C0F0300B3E94C /* NookPlayTests */,
+				3FC7CEDB30DF771B003C774B /* NookPlaySender */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		3FC7CEDA30DF771B003C774B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		3FCDD57B2F6C0F0100B3E94C /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -206,6 +272,13 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		3FC7CED830DF771B003C774B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		3FCDD5792F6C0F0100B3E94C /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -231,6 +304,118 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		3FC7CEE530DF771C003C774B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = NO;
+				ENABLE_RESOURCE_ACCESS_BLUETOOTH = NO;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
+				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
+				ENABLE_RESOURCE_ACCESS_USB = NO;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NookPlaySender/Info.plist;
+				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "NookPlay Sender advertises your Mac on the local network so NookPlay on Apple Vision Pro can discover and receive your stream.";
+				INFOPLIST_KEY_NSViewGestureRecognizerIsExclusive = NO;
+				"INFOPLIST_KEY_NSViewGestureRecognizerIsExclusive[sdk=macosx*]" = NO;
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
+				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
+				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphonesimulator*]" = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
+				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
+				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 27.3;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.kinn.NookPlaySender;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				XROS_DEPLOYMENT_TARGET = 27.3;
+			};
+			name = Debug;
+		};
+		3FC7CEE630DF771C003C774B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = NO;
+				ENABLE_RESOURCE_ACCESS_BLUETOOTH = NO;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
+				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
+				ENABLE_RESOURCE_ACCESS_USB = NO;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NookPlaySender/Info.plist;
+				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "NookPlay Sender advertises your Mac on the local network so NookPlay on Apple Vision Pro can discover and receive your stream.";
+				INFOPLIST_KEY_NSViewGestureRecognizerIsExclusive = NO;
+				"INFOPLIST_KEY_NSViewGestureRecognizerIsExclusive[sdk=macosx*]" = NO;
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
+				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
+				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
+				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphonesimulator*]" = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
+				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
+				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
+				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 27.3;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.kinn.NookPlaySender;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				REGISTER_APP_GROUPS = YES;
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				XROS_DEPLOYMENT_TARGET = 27.3;
+			};
+			name = Release;
+		};
 		3FCDD5972F6C0F0300B3E94C /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -465,6 +650,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		3FC7CEE430DF771C003C774B /* Build configuration list for PBXNativeTarget "NookPlaySender" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3FC7CEE530DF771C003C774B /* Debug */,
+				3FC7CEE630DF771C003C774B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		3FCDD5782F6C0F0100B3E94C /* Build configuration list for PBXProject "NookPlay" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -495,6 +689,14 @@
 /* End XCConfigurationList section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		3FC7CF0230DF7800003C774B /* NookPlayStreamProtocol */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = NookPlayStreamProtocol;
+		};
+		3FC7CF0530DF7800003C774B /* NookPlayStreamProtocol */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = NookPlayStreamProtocol;
+		};
 		3FCDD5822F6C0F0200B3E94C /* RealityKitContent */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = RealityKitContent;

@@ -5,6 +5,7 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_nookplayauth._tcp</string>
+		<string>_nookplaystream._tcp</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

@@ -16,6 +16,8 @@ struct NookPlayApp: App {
 
     /// The currently selected immersion style for website-provided immersive environments.
     @State private var webImmersionStyle: ImmersionStyle = .full
+    /// Immersion style used when projecting a live Mac stream in Void Space.
+    @State private var macImmersionStyle: ImmersionStyle = .full
 
     init() {
         LocalVideoAccessManager.removeStaleTemporaryPlaybackFiles()
@@ -50,5 +52,13 @@ struct NookPlayApp: App {
         .immersionStyle(selection: $webImmersionStyle, in: .full)
         .upperLimbVisibility(.visible)
         .persistentSystemOverlays(.hidden)
+
+        ImmersiveSpace(id: AppModel.macImmersiveSpaceID) {
+            MacStreamImmersiveView()
+                .environment(appModel)
+        }
+        .immersionStyle(selection: $macImmersionStyle, in: .full)
+        .upperLimbVisibility(.visible)
+        .persistentSystemOverlays(.visible)
     }
 }

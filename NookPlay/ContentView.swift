@@ -55,6 +55,14 @@ struct ContentView: View {
                 Label("Server", systemImage: "cloud")
             }
             .tag(AppTab.mediaServer)
+
+            NavigationStack {
+                MacStreamView()
+            }
+            .tabItem {
+                Label("Mac", systemImage: "laptopcomputer")
+            }
+            .tag(AppTab.mac)
         }
         .tabViewStyle(.sidebarAdaptable)
         .onAppear {
@@ -82,6 +90,28 @@ struct ContentView: View {
         ) {
             if let activePlayerViewModel = appModel.activePlayerViewModel {
                 PlayerView(viewModel: activePlayerViewModel)
+            }
+        }
+        .fullScreenCover(
+            isPresented: Binding(
+                get: {
+                    appModel.isMacStreamPresented && appModel.activeMacStreamSession != nil
+                },
+                set: { isPresented in
+                    guard !isPresented,
+                          let session = appModel.activeMacStreamSession,
+                          !session.isImmersiveMode
+                    else {
+                        return
+                    }
+
+                    session.stop()
+                    appModel.endMacStream(for: session)
+                }
+            )
+        ) {
+            if let session = appModel.activeMacStreamSession {
+                MacStreamPlayerView(session: session)
             }
         }
     }
