@@ -34,6 +34,10 @@ struct ImmersivePlayerView: View {
     private static let floorYMeters: Float = 0
     /// Tight vertical clearance kept between the video edge and the floor/ceiling in meters.
     private static let screenGapMeters: Float = 0.12
+    /// Horizontal multiplier stretching the live diffuse spill to match the full video width.
+    private static let spillWidthScale: Float = 1.35
+    /// Depth multiplier extending the live diffuse spill further toward the viewer from `z = -22`.
+    private static let spillDepthScale: Float = 1.45
     /// Vertical offset placing the stereo dome origin near seated eye height.
     private static let stereoDomeHeightMeters: Float = 1.4
     /// Attachment identifier for floating VR playback controls.
@@ -482,17 +486,24 @@ struct ImmersivePlayerView: View {
         dockBaseCenter = baseCenter
         videoDockEntity = dockNode
 
-        // Step 2: Keep `Ground` enabled at full opacity and clone an inverted `Ceiling` sibling.
+        // Step 2: Keep `Ground` enabled at full opacity, widen/lengthen its spill footprint,
+        // and clone an inverted `Ceiling` sibling (`local z = 0` stays anchored at the screen plane).
         if let ground = scene.findEntity(named: Self.groundEntityName),
            let parent = ground.parent
         {
+            let scaledSpill = SIMD3<Float>(
+                ground.scale.x * Self.spillWidthScale,
+                ground.scale.y,
+                ground.scale.z * Self.spillDepthScale
+            )
             ground.isEnabled = true
+            ground.scale = scaledSpill
             ground.components.remove(OpacityComponent.self)
             floorSpillEntity = ground
 
             let ceiling = ground.clone(recursive: true)
             ceiling.name = Self.ceilingEntityName
-            ceiling.scale = ground.scale
+            ceiling.scale = scaledSpill
             ceiling.orientation = simd_quatf(angle: .pi, axis: [0, 0, 1]) * ground.orientation
             ceiling.components.remove(OpacityComponent.self)
             parent.addChild(ceiling)
