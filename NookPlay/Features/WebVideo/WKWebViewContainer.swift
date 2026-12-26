@@ -118,6 +118,19 @@ struct WKWebViewContainer: UIViewRepresentable {
                 lower.indexOf('fairplay') !== -1;
         }
 
+        function isUnsupportedNativeVideoURL(rawURL) {
+            if (!rawURL || typeof rawURL !== 'string') {
+                return true;
+            }
+            try {
+                var parsed = new URL(rawURL, window.location.href);
+                var pathname = (parsed.pathname || '').toLowerCase();
+                return pathname.endsWith('.webm') || pathname.endsWith('.ogv') || pathname.endsWith('.ogg');
+            } catch (e) {
+                return false;
+            }
+        }
+
         function isLikelyVRURL(rawURL) {
             if (!rawURL || typeof rawURL !== 'string') {
                 return false;
@@ -268,9 +281,7 @@ struct WKWebViewContainer: UIViewRepresentable {
                 if (Object.keys(headers).length > 0) {
                     lastMasterHLSHeaders = headers;
                 }
-                if (isLikelyVRVideo(null, absoluteURL)) {
-                    postStreamDetected(absoluteURL, lastMasterHLSHeaders, true, true);
-                }
+                postStreamDetected(absoluteURL, lastMasterHLSHeaders, true, isLikelyVRVideo(null, absoluteURL));
             }
         }
 
@@ -386,15 +397,20 @@ struct WKWebViewContainer: UIViewRepresentable {
             return true;
         }
 
-        function notifyDetectedIfVR(video) {
+        function notifyDetectedStream(video) {
             var streamInfo = resolvedStreamInfo(video);
             if (!streamInfo || !streamInfo.url || streamInfo.url.indexOf('http') !== 0) {
                 return;
             }
-            if (isDRMProtectedVideo(video, streamInfo.url) || !isLikelyVRVideo(video, streamInfo.url)) {
+            if (isDRMProtectedVideo(video, streamInfo.url) || isUnsupportedNativeVideoURL(streamInfo.url)) {
                 return;
             }
-            postStreamDetected(streamInfo.url, streamInfo.headers, streamInfo.isFallbackHLS, true);
+            postStreamDetected(
+                streamInfo.url,
+                streamInfo.headers,
+                streamInfo.isFallbackHLS,
+                isLikelyVRVideo(video, streamInfo.url)
+            );
         }
 
         function attachVideo(video) {
@@ -405,7 +421,7 @@ struct WKWebViewContainer: UIViewRepresentable {
             video.__nookPlayHandlersInstalled = true;
 
             video.addEventListener('loadedmetadata', function() {
-                notifyDetectedIfVR(video);
+                notifyDetectedStream(video);
             });
 
             video.addEventListener('webkitbeginfullscreen', function() {
@@ -439,7 +455,7 @@ struct WKWebViewContainer: UIViewRepresentable {
             });
 
             video.addEventListener('play', function() {
-                notifyDetectedIfVR(video);
+                notifyDetectedStream(video);
                 if (document.fullscreenElement === video) {
                     postVideoPayload(video, 'play-while-fullscreen');
                 }

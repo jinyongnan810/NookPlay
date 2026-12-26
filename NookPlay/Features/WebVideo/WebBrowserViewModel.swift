@@ -52,8 +52,10 @@ final class WebBrowserViewModel {
     private(set) var canGoBack = false
     /// A user-facing load error, if one occurs.
     private(set) var errorMessage: String?
-    /// The latest stream URL detected on the page, enabling one-tap VR playback without entering web fullscreen.
+    /// The latest stream URL detected on the page, enabling one-tap native playback without entering web fullscreen.
     private(set) var detectedMediaSource: AnyPlayableMediaSource?
+    /// Indicates whether `detectedMediaSource` matched stereoscopic VR heuristics.
+    private(set) var isDetectedMediaVR = false
 
     // MARK: Private State
 
@@ -145,6 +147,7 @@ final class WebBrowserViewModel {
         currentURL = url
         errorMessage = nil
         detectedMediaSource = nil
+        isDetectedMediaVR = false
         webView?.load(URLRequest(url: url))
     }
 
@@ -171,6 +174,7 @@ final class WebBrowserViewModel {
             // Clear cached stream detection when moving to a different host or path (including SPA routes).
             if Self.pageKey(for: url) != previousURL.map(Self.pageKey(for:)) {
                 detectedMediaSource = nil
+                isDetectedMediaVR = false
                 lastInterceptedStreamURL = nil
                 lastInterceptedAt = nil
             }
@@ -261,6 +265,16 @@ final class WebBrowserViewModel {
 
     /// Opens the latest detected stream directly in 180° SBS VR mode without triggering web fullscreen.
     func openDetectedStreamInVR() async {
+        await openDetectedStream(in: .sideBySide180)
+    }
+
+    /// Opens the latest detected flat stream in the native player so custom environments are available.
+    func openDetectedStreamInPlayer() async {
+        await openDetectedStream(in: .flat2D)
+    }
+
+    /// Suspends web playback and launches the latest detected stream in the requested projection mode.
+    private func openDetectedStream(in projectionMode: StereoProjectionMode) async {
         guard let webView, let mediaSource = detectedMediaSource else {
             return
         }
@@ -268,7 +282,7 @@ final class WebBrowserViewModel {
         // Capture the live URL right before dismissing the window (covers SPA route updates).
         syncState(from: webView)
         await stopWebMediaPresentations(in: webView)
-        onNativePlaybackRequested?(mediaSource, .sideBySide180)
+        onNativePlaybackRequested?(mediaSource, projectionMode)
     }
 
     /// Attempts to route an intercepted browser video into the app's native player flow.
@@ -279,13 +293,14 @@ final class WebBrowserViewModel {
             return
         }
 
-        // Step 1: Sync the current URL (including SPA page URL) and ignore non-VR or DRM streams.
+        // Step 1: Sync the current URL (including SPA page URL) and ignore DRM or unsupported streams.
         syncState(from: webView)
         let rawPageURL = payload["pageURL"] as? String
         let payloadPageURL = rawPageURL.flatMap(URL.init(string:))
         if let payloadPageURL, payloadPageURL != currentURL {
             if Self.pageKey(for: payloadPageURL) != currentURL.map(Self.pageKey(for:)) {
                 detectedMediaSource = nil
+                isDetectedMediaVR = false
                 lastInterceptedStreamURL = nil
                 lastInterceptedAt = nil
             }
@@ -295,14 +310,20 @@ final class WebBrowserViewModel {
 
         guard let rawStreamURL = payload["streamURL"] as? String,
               let candidateStreamURL = URL(string: rawStreamURL),
-              !Self.isDRMProtectedStream(url: candidateStreamURL)
+              !Self.isDRMProtectedStream(url: candidateStreamURL),
+              !Self.isUnsupportedNativeVideoURL(candidateStreamURL)
         else {
             return
         }
 
+        let eventType = payload["eventType"] as? String
+        let isStreamDetectedEvent = eventType == "streamDetected"
         let isVRPayload = (payload["isVR"] as? Bool) == true
         let hasVRURLSignal = Self.isLikelyVRURL(candidateStreamURL) || payloadPageURL.map(Self.isLikelyVRURL) == true
-        guard isVRPayload || hasVRURLSignal else {
+        let isVRStream = isVRPayload || hasVRURLSignal
+
+        // Keep automatic fullscreen interception VR-only; flat videos are opt-in via the toolbar button.
+        guard isStreamDetectedEvent || isVRStream else {
             return
         }
 
@@ -311,9 +332,12 @@ final class WebBrowserViewModel {
             return
         }
 
-        // Step 2: Cache the latest playable source so the toolbar can launch VR mode in one tap.
-        detectedMediaSource = mediaSource
-        if (payload["eventType"] as? String) == "streamDetected" {
+        // Step 2: Cache the latest playable source without letting a flat preview overwrite a VR stream.
+        if !isDetectedMediaVR || isVRStream {
+            detectedMediaSource = mediaSource
+            isDetectedMediaVR = isVRStream
+        }
+        if isStreamDetectedEvent {
             return
         }
 
@@ -480,6 +504,12 @@ final class WebBrowserViewModel {
             lower.contains("_fp.m3u8") ||
             lower.contains("_fp/") ||
             lower.contains("fairplay")
+    }
+
+    /// Returns `true` for container formats that `AVPlayer` cannot play natively.
+    private static func isUnsupportedNativeVideoURL(_ url: URL) -> Bool {
+        let lowerPath = url.path.lowercased()
+        return lowerPath.hasSuffix(".webm") || lowerPath.hasSuffix(".ogv") || lowerPath.hasSuffix(".ogg")
     }
 
     /// Regex matching VR-specific URL path segments without matching normal words or resolutions.

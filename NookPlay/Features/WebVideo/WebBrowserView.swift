@@ -81,12 +81,22 @@ struct WebBrowserView: View {
 
             if viewModel.detectedMediaSource != nil {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("VR 180°", systemImage: "view.3d") {
-                        Task {
-                            await viewModel.openDetectedStreamInVR()
+                    if viewModel.isDetectedMediaVR {
+                        Button("VR 180°", systemImage: "view.3d") {
+                            Task {
+                                await viewModel.openDetectedStreamInVR()
+                            }
                         }
+                        .buttonStyle(.borderedProminent)
+                    } else {
+                        Button("Open in Player", systemImage: "play.rectangle") {
+                            Task {
+                                await viewModel.openDetectedStreamInPlayer()
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityHint("Plays the detected video in the native player with custom environments.")
                     }
-                    .buttonStyle(.borderedProminent)
                 }
             }
         }
