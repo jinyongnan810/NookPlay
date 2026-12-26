@@ -142,9 +142,16 @@ final class WebBrowserViewModel {
     ///
     /// - Parameter webView: The web view to read from.
     func syncState(from webView: WKWebView) {
+        let previousURL = currentURL
         let didURLChange: Bool
         if let url = webView.url, url != currentURL {
             currentURL = url
+            // Clear cached stream detection when moving to a different host or path (including SPA routes).
+            if Self.pageKey(for: url) != previousURL.map(Self.pageKey(for:)) {
+                detectedMediaSource = nil
+                lastInterceptedStreamURL = nil
+                lastInterceptedAt = nil
+            }
             onURLChanged?(url)
             didURLChange = true
         } else {
@@ -249,14 +256,31 @@ final class WebBrowserViewModel {
             return
         }
 
-        // Step 1: Sync the current URL (including SPA page URL) and forward captured headers/cookies.
+        // Step 1: Sync the current URL (including SPA page URL) and ignore non-VR or DRM streams.
         syncState(from: webView)
-        if let rawPageURL = payload["pageURL"] as? String,
-           let pageURL = URL(string: rawPageURL),
-           pageURL != currentURL
-        {
-            currentURL = pageURL
-            onURLChanged?(pageURL)
+        let rawPageURL = payload["pageURL"] as? String
+        let payloadPageURL = rawPageURL.flatMap(URL.init(string:))
+        if let payloadPageURL, payloadPageURL != currentURL {
+            if Self.pageKey(for: payloadPageURL) != currentURL.map(Self.pageKey(for:)) {
+                detectedMediaSource = nil
+                lastInterceptedStreamURL = nil
+                lastInterceptedAt = nil
+            }
+            currentURL = payloadPageURL
+            onURLChanged?(payloadPageURL)
+        }
+
+        guard let rawStreamURL = payload["streamURL"] as? String,
+              let candidateStreamURL = URL(string: rawStreamURL),
+              !Self.isDRMProtectedStream(url: candidateStreamURL)
+        else {
+            return
+        }
+
+        let isVRPayload = (payload["isVR"] as? Bool) == true
+        let hasVRURLSignal = Self.isLikelyVRURL(candidateStreamURL) || payloadPageURL.map(Self.isLikelyVRURL) == true
+        guard isVRPayload || hasVRURLSignal else {
+            return
         }
 
         let requestHeaders = await makeRequestHeaders(from: payload, webView: webView)
@@ -417,6 +441,53 @@ final class WebBrowserViewModel {
         }
 
         return headers
+    }
+
+    /// Builds a normalized origin+path key to detect real page changes across SPA routes.
+    private static func pageKey(for url: URL) -> String {
+        let scheme = url.scheme?.lowercased() ?? ""
+        let host = url.host?.lowercased() ?? ""
+        return "\(scheme)://\(host)\(url.path)"
+    }
+
+    /// Returns `true` for FairPlay/DRM URLs that `AVPlayer` cannot play without a content key loader.
+    private static func isDRMProtectedStream(url: URL) -> Bool {
+        let lower = url.absoluteString.lowercased()
+        return lower.hasPrefix("skd://") ||
+            lower.contains("_fp.m3u8") ||
+            lower.contains("_fp/") ||
+            lower.contains("fairplay")
+    }
+
+    /// Regex matching VR-specific URL path segments without matching normal words or resolutions.
+    private static let vrPathRegex = try? NSRegularExpression(
+        pattern: #"(?:^|[\/_\-.])(?:vr|vr180|vr360|sbs|180x180|equirect|equirectangular|fisheye)(?:$|[\/_\-.])"#,
+        options: [.caseInsensitive]
+    )
+
+    /// Regex matching unambiguous VR keywords anywhere in a URL string.
+    private static let vrKeywordRegex = try? NSRegularExpression(
+        pattern: #"(?:^|[\/_\-.?&=])(?:vr180|vr360|sbs|180x180|equirect|equirectangular|fisheye)(?:$|[\/_\-.?&=])"#,
+        options: [.caseInsensitive]
+    )
+
+    /// Returns `true` when the URL path or query contains recognizable VR stream indicators.
+    private static func isLikelyVRURL(_ url: URL) -> Bool {
+        let path = url.path
+        if let vrPathRegex,
+           vrPathRegex.firstMatch(in: path, range: NSRange(path.startIndex..., in: path)) != nil
+        {
+            return true
+        }
+
+        let fullString = url.absoluteString
+        if let vrKeywordRegex,
+           vrKeywordRegex.firstMatch(in: fullString, range: NSRange(fullString.startIndex..., in: fullString)) != nil
+        {
+            return true
+        }
+
+        return false
     }
 
     /// Rejects hop-by-hop headers that `AVURLAsset` manages itself.

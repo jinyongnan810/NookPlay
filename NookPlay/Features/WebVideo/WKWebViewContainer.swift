@@ -81,11 +81,117 @@ struct WKWebViewContainer: UIViewRepresentable {
 
         window.__nookPlayVideoBridgeInstalled = true;
 
+        var lastPageKey = currentPageKey();
         var lastMasterHLSURL = null;
         var lastMasterHLSHeaders = {};
         var lastAnyHLSURL = null;
         var lastAnyHLSHeaders = {};
         var lastKeyHeaders = {};
+        var vrPathPattern = /(?:^|[\/_\-.])(?:vr|vr180|vr360|sbs|180x180|equirect|equirectangular|fisheye)(?:$|[\/_\-.])/i;
+        var vrKeywordPattern = /(?:^|[\/_\-.?&=])(?:vr180|vr360|sbs|180x180|equirect|equirectangular|fisheye)(?:$|[\/_\-.?&=])/i;
+
+        function currentPageKey() {
+            return (window.location.origin || '') + (window.location.pathname || '');
+        }
+
+        function resetStreamCacheIfPageChanged() {
+            var pageKey = currentPageKey();
+            if (pageKey === lastPageKey) {
+                return;
+            }
+            lastPageKey = pageKey;
+            lastMasterHLSURL = null;
+            lastMasterHLSHeaders = {};
+            lastAnyHLSURL = null;
+            lastAnyHLSHeaders = {};
+            lastKeyHeaders = {};
+        }
+
+        function isDRMProtectedURL(url) {
+            if (!url || typeof url !== 'string') {
+                return false;
+            }
+            var lower = url.toLowerCase();
+            return lower.indexOf('skd://') === 0 ||
+                lower.indexOf('_fp.m3u8') !== -1 ||
+                lower.indexOf('_fp/') !== -1 ||
+                lower.indexOf('fairplay') !== -1;
+        }
+
+        function isLikelyVRURL(rawURL) {
+            if (!rawURL || typeof rawURL !== 'string') {
+                return false;
+            }
+            try {
+                var parsed = new URL(rawURL, window.location.href);
+                if (vrPathPattern.test(parsed.pathname || '')) {
+                    return true;
+                }
+                return vrKeywordPattern.test(parsed.href || '');
+            } catch (e) {
+                return vrKeywordPattern.test(rawURL);
+            }
+        }
+
+        function hasVRCanvasPlayer(video) {
+            if (!document.querySelectorAll) {
+                return false;
+            }
+
+            // Recognize well-known WebGL/VR engines such as Three.js and A-Frame.
+            if (document.querySelector('canvas[data-engine*="three"], a-scene')) {
+                return true;
+            }
+
+            if (!video) {
+                return false;
+            }
+
+            // Treat a hidden video paired with a large visible canvas as a WebGL VR player.
+            var isVideoHidden = false;
+            try {
+                var videoStyle = window.getComputedStyle(video);
+                var videoRect = video.getBoundingClientRect();
+                isVideoHidden = videoStyle.display === 'none' ||
+                    videoStyle.visibility === 'hidden' ||
+                    videoRect.width < 16 ||
+                    videoRect.height < 16;
+            } catch (e) {}
+
+            if (!isVideoHidden) {
+                return false;
+            }
+
+            var canvases = document.querySelectorAll('canvas');
+            for (var i = 0; i < canvases.length; i++) {
+                try {
+                    var rect = canvases[i].getBoundingClientRect();
+                    if (rect.width >= 150 && rect.height >= 150) {
+                        return true;
+                    }
+                } catch (e) {}
+            }
+
+            return false;
+        }
+
+        function isDRMProtectedVideo(video, streamURL) {
+            if (isDRMProtectedURL(streamURL)) {
+                return true;
+            }
+            try {
+                if (video && video.mediaKeys) {
+                    return true;
+                }
+            } catch (e) {}
+            return false;
+        }
+
+        function isLikelyVRVideo(video, streamURL) {
+            return isLikelyVRURL(streamURL) ||
+                isLikelyVRURL(window.location.href) ||
+                hasVRCanvasPlayer(video);
+        }
 
         function headersToObject(rawHeaders) {
             var result = {};
@@ -115,6 +221,8 @@ struct WKWebViewContainer: UIViewRepresentable {
         }
 
         function recordCandidateURL(rawURL, rawHeaders) {
+            resetStreamCacheIfPageChanged();
+
             if (!rawURL || typeof rawURL !== 'string') {
                 return;
             }
@@ -127,6 +235,11 @@ struct WKWebViewContainer: UIViewRepresentable {
             }
 
             if (absoluteURL.indexOf('http') !== 0) {
+                return;
+            }
+
+            // Skip FairPlay/DRM manifests completely so native AVPlayer never hijacks EME playback.
+            if (isDRMProtectedURL(absoluteURL)) {
                 return;
             }
 
@@ -155,12 +268,14 @@ struct WKWebViewContainer: UIViewRepresentable {
                 if (Object.keys(headers).length > 0) {
                     lastMasterHLSHeaders = headers;
                 }
-                postStreamDetected(absoluteURL, lastMasterHLSHeaders, true);
+                if (isLikelyVRVideo(null, absoluteURL)) {
+                    postStreamDetected(absoluteURL, lastMasterHLSHeaders, true, true);
+                }
             }
         }
 
-        function postStreamDetected(url, headers, isFallbackHLS) {
-            if (!url || url.indexOf('http') !== 0) {
+        function postStreamDetected(url, headers, isFallbackHLS, isVR) {
+            if (!url || url.indexOf('http') !== 0 || isDRMProtectedURL(url)) {
                 return;
             }
 
@@ -172,6 +287,7 @@ struct WKWebViewContainer: UIViewRepresentable {
                     streamHeaders: headers || {},
                     keyHeaders: lastKeyHeaders,
                     isFallbackHLS: !!isFallbackHLS,
+                    isVR: !!isVR,
                     pageURL: window.location.href,
                     pageTitle: document.title || '',
                     userAgent: navigator.userAgent || ''
@@ -223,6 +339,8 @@ struct WKWebViewContainer: UIViewRepresentable {
         }
 
         function resolvedStreamInfo(video) {
+            resetStreamCacheIfPageChanged();
+
             if (video) {
                 var directURL = video.currentSrc || video.src || null;
                 if (directURL && directURL.indexOf('http') === 0) {
@@ -247,6 +365,11 @@ struct WKWebViewContainer: UIViewRepresentable {
                 return false;
             }
 
+            // Leave normal 2D and FairPlay/EME videos untouched in WebKit's native player.
+            if (isDRMProtectedVideo(video, streamInfo.url) || !isLikelyVRVideo(video, streamInfo.url)) {
+                return false;
+            }
+
             window.webkit.messageHandlers.nookPlayVideoBridge.postMessage({
                 eventType: 'openFullscreen',
                 reason: reason,
@@ -254,12 +377,24 @@ struct WKWebViewContainer: UIViewRepresentable {
                 streamHeaders: streamInfo.headers,
                 keyHeaders: lastKeyHeaders,
                 isFallbackHLS: streamInfo.isFallbackHLS,
+                isVR: true,
                 pageURL: window.location.href,
                 pageTitle: document.title || '',
                 userAgent: navigator.userAgent || '',
                 isFullscreen: !!document.fullscreenElement
             });
             return true;
+        }
+
+        function notifyDetectedIfVR(video) {
+            var streamInfo = resolvedStreamInfo(video);
+            if (!streamInfo || !streamInfo.url || streamInfo.url.indexOf('http') !== 0) {
+                return;
+            }
+            if (isDRMProtectedVideo(video, streamInfo.url) || !isLikelyVRVideo(video, streamInfo.url)) {
+                return;
+            }
+            postStreamDetected(streamInfo.url, streamInfo.headers, streamInfo.isFallbackHLS, true);
         }
 
         function attachVideo(video) {
@@ -270,10 +405,7 @@ struct WKWebViewContainer: UIViewRepresentable {
             video.__nookPlayHandlersInstalled = true;
 
             video.addEventListener('loadedmetadata', function() {
-                var directURL = video.currentSrc || video.src || '';
-                if (directURL && directURL.indexOf('http') === 0) {
-                    postStreamDetected(directURL, {}, false);
-                }
+                notifyDetectedIfVR(video);
             });
 
             video.addEventListener('webkitbeginfullscreen', function() {
@@ -307,6 +439,7 @@ struct WKWebViewContainer: UIViewRepresentable {
             });
 
             video.addEventListener('play', function() {
+                notifyDetectedIfVR(video);
                 if (document.fullscreenElement === video) {
                     postVideoPayload(video, 'play-while-fullscreen');
                 }
