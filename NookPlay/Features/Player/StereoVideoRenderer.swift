@@ -79,7 +79,8 @@ final class StereoVideoRenderer {
     ///   - player: The active `AVPlayer` streaming or playing the video.
     ///   - entity: The inward-facing dome `ModelEntity` receiving the material.
     func attach(player: AVPlayer, to entity: ModelEntity) async throws {
-        // Step 1: Load the RealityKitContent stereo material once.
+        // Step 1: Load the RealityKitContent stereo material once (keep default `writesDepth = true`
+        // because visionOS `.full` immersion requires depth writes for the dome surface).
         if stereoMaterial == nil {
             stereoMaterial = try await ShaderGraphMaterial(
                 named: Self.materialPath,

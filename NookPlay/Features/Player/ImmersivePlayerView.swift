@@ -135,7 +135,8 @@ struct ImmersivePlayerView: View {
         .onChange(of: scenePhase) { _, newPhase in
             appModel.activePlayerViewModel?.handleScenePhaseChange(newPhase)
         }
-        .persistentSystemOverlays(.hidden)
+        .upperLimbVisibility(.visible)
+        .persistentSystemOverlays(.visible)
     }
 
     // MARK: Subviews

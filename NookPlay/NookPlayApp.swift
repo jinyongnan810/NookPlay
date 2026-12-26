@@ -41,7 +41,7 @@ struct NookPlayApp: App {
         }
         .immersionStyle(selection: $immersionStyle, in: .full)
         .upperLimbVisibility(.visible)
-        .persistentSystemOverlays(.hidden)
+        .persistentSystemOverlays(.visible)
 
         ImmersiveSpace(id: AppModel.webImmersiveSpaceID) {
             WebImmersiveEnvironmentView()
