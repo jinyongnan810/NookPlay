@@ -43,11 +43,15 @@ final class WebHistoryStore {
     static let maxEntryCount = 5
     /// `UserDefaults` key storing the encoded history array.
     private static let storageKey = "webBrowseHistory"
+    /// `UserDefaults` key storing the encoded pinned URLs array.
+    private static let pinnedStorageKey = "webPinnedURLs"
 
     // MARK: Observable State
 
     /// Recent visited links ordered newest first.
     private(set) var entries: [WebHistoryEntry] = []
+    /// Pinned web links saved by the user, ordered most recently pinned first.
+    private(set) var pinnedEntries: [WebHistoryEntry] = []
 
     // MARK: Private State
 
@@ -62,7 +66,8 @@ final class WebHistoryStore {
     /// - Parameter userDefaults: The defaults store for persistence.
     init(userDefaults: UserDefaults = .standard) {
         self.userDefaults = userDefaults
-        entries = Self.loadEntries(from: userDefaults)
+        entries = Self.loadEntries(from: userDefaults, forKey: Self.storageKey, limit: Self.maxEntryCount)
+        pinnedEntries = Self.loadEntries(from: userDefaults, forKey: Self.pinnedStorageKey, limit: nil)
     }
 
     // MARK: Public Actions
@@ -95,7 +100,61 @@ final class WebHistoryStore {
         }
 
         entries = nextEntries
-        persist()
+        persist(entries, forKey: Self.storageKey)
+
+        // Step 4: Refresh a pinned entry's title when a non-empty title becomes available.
+        if !normalizedTitle.isEmpty,
+           let pinnedIndex = pinnedEntries.firstIndex(where: { $0.id == key }),
+           pinnedEntries[pinnedIndex].title != normalizedTitle
+        {
+            let existingPinned = pinnedEntries[pinnedIndex]
+            pinnedEntries[pinnedIndex] = WebHistoryEntry(
+                url: existingPinned.url,
+                title: normalizedTitle,
+                visitedAt: existingPinned.visitedAt
+            )
+            persist(pinnedEntries, forKey: Self.pinnedStorageKey)
+        }
+    }
+
+    /// Returns whether the given URL is currently pinned.
+    ///
+    /// - Parameter url: The webpage URL to check.
+    /// - Returns: `true` if a canonically equivalent URL is in `pinnedEntries`.
+    func isPinned(url: URL) -> Bool {
+        let key = Self.canonicalKey(for: url)
+        return pinnedEntries.contains { $0.id == key }
+    }
+
+    /// Pins or unpins a web URL, persisting the updated pinned list immediately.
+    ///
+    /// - Parameters:
+    ///   - url: The HTTP/HTTPS webpage URL to toggle.
+    ///   - title: The observed page title, if available.
+    func togglePin(url: URL, title: String?) {
+        // Step 1: Ignore non-web URL schemes.
+        guard let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme)
+        else {
+            return
+        }
+
+        // Step 2: Remove the entry if it is already pinned.
+        let key = Self.canonicalKey(for: url)
+        if pinnedEntries.contains(where: { $0.id == key }) {
+            pinnedEntries.removeAll { $0.id == key }
+            persist(pinnedEntries, forKey: Self.pinnedStorageKey)
+            return
+        }
+
+        // Step 3: Otherwise insert at the front, falling back to any known history title.
+        let normalizedTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let historyTitle = entries.first { $0.id == key }?.title ?? ""
+        let resolvedTitle = normalizedTitle.isEmpty ? historyTitle : normalizedTitle
+        let newPinned = WebHistoryEntry(url: url, title: resolvedTitle, visitedAt: .now)
+
+        pinnedEntries.insert(newPinned, at: 0)
+        persist(pinnedEntries, forKey: Self.pinnedStorageKey)
     }
 
     /// Produces a normalized key for deduplicating equivalent URLs (host casing, trailing slash, fragment).
@@ -126,17 +185,21 @@ final class WebHistoryStore {
         return components.string ?? url.absoluteString
     }
 
-    /// Removes all saved browse history entries.
+    /// Removes all saved browse history entries without affecting pinned URLs.
     func clear() {
         entries.removeAll()
-        persist()
+        persist(entries, forKey: Self.storageKey)
     }
 
     // MARK: Persistence Helpers
 
     /// Loads previously saved entries from `UserDefaults`, collapsing any legacy duplicates.
-    private static func loadEntries(from userDefaults: UserDefaults) -> [WebHistoryEntry] {
-        guard let data = userDefaults.data(forKey: storageKey),
+    private static func loadEntries(
+        from userDefaults: UserDefaults,
+        forKey key: String,
+        limit: Int?
+    ) -> [WebHistoryEntry] {
+        guard let data = userDefaults.data(forKey: key),
               let decoded = try? JSONDecoder().decode([WebHistoryEntry].self, from: data)
         else {
             return []
@@ -146,12 +209,12 @@ final class WebHistoryStore {
         var uniqueEntries: [WebHistoryEntry] = []
 
         for entry in decoded {
-            let key = canonicalKey(for: entry.url)
-            guard seenKeys.insert(key).inserted else {
+            let entryKey = canonicalKey(for: entry.url)
+            guard seenKeys.insert(entryKey).inserted else {
                 continue
             }
             uniqueEntries.append(entry)
-            if uniqueEntries.count == maxEntryCount {
+            if let limit, uniqueEntries.count == limit {
                 break
             }
         }
@@ -159,12 +222,12 @@ final class WebHistoryStore {
         return uniqueEntries
     }
 
-    /// Encodes and saves the current entries list to `UserDefaults`.
-    private func persist() {
-        guard let data = try? JSONEncoder().encode(entries) else {
+    /// Encodes and saves an entry array to `UserDefaults` under the given key.
+    private func persist(_ items: [WebHistoryEntry], forKey key: String) {
+        guard let data = try? JSONEncoder().encode(items) else {
             return
         }
 
-        userDefaults.set(data, forKey: Self.storageKey)
+        userDefaults.set(data, forKey: key)
     }
 }

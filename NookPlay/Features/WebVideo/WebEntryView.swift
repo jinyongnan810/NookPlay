@@ -76,6 +76,12 @@ struct WebEntryView: View {
                         .padding(.horizontal, 32)
                 }
 
+                if !appModel.webHistoryStore.pinnedEntries.isEmpty {
+                    pinnedSection
+                        .frame(maxWidth: 680)
+                        .padding(.horizontal, 24)
+                }
+
                 if !appModel.webHistoryStore.entries.isEmpty {
                     recentHistorySection
                         .frame(maxWidth: 680)
@@ -96,6 +102,20 @@ struct WebEntryView: View {
 
     // MARK: Subviews
 
+    /// Displays user-pinned web links for one-tap reopening.
+    private var pinnedSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Pinned", systemImage: "star.fill")
+                .font(.headline)
+
+            VStack(spacing: 8) {
+                ForEach(appModel.webHistoryStore.pinnedEntries) { entry in
+                    linkListRow(for: entry)
+                }
+            }
+        }
+    }
+
     /// Displays up to 5 recently visited web links for one-tap reopening.
     private var recentHistorySection: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -114,30 +134,37 @@ struct WebEntryView: View {
 
             VStack(spacing: 8) {
                 ForEach(appModel.webHistoryStore.entries) { entry in
-                    Button {
-                        openHistoryEntry(entry)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(entry.displayTitle)
-                                .font(.body)
-                                .lineLimit(1)
-
-                            Text(entry.url.absoluteString)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 10)
-                        .padding(.horizontal, 14)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    linkListRow(for: entry)
                 }
             }
         }
+    }
+
+    /// Renders a single clickable row used by both the Pinned and Recent sections.
+    ///
+    /// - Parameter entry: The saved link entry to display.
+    private func linkListRow(for entry: WebHistoryEntry) -> some View {
+        Button {
+            openHistoryEntry(entry)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(entry.displayTitle)
+                    .font(.body)
+                    .lineLimit(1)
+
+                Text(entry.url.absoluteString)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 10)
+            .padding(.horizontal, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
     }
 
     // MARK: Actions

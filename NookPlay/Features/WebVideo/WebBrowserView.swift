@@ -54,6 +54,19 @@ struct WebBrowserView: View {
         .navigationTitle(viewModel.pageTitle.isEmpty ? "Browser" : viewModel.pageTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if let currentURL = viewModel.currentURL {
+                ToolbarItem(placement: .topBarTrailing) {
+                    let isPinned = appModel.webHistoryStore.isPinned(url: currentURL)
+                    Button {
+                        appModel.webHistoryStore.togglePin(url: currentURL, title: viewModel.pageTitle)
+                    } label: {
+                        Image(systemName: isPinned ? "star.fill" : "star")
+                            .foregroundStyle(isPinned ? .yellow : .primary)
+                    }
+                    .accessibilityLabel(isPinned ? "Unpin page" : "Pin page")
+                }
+            }
+
             if viewModel.detectedMediaSource != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("VR 180°", systemImage: "view.3d") {
