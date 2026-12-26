@@ -55,8 +55,6 @@ struct LocalVideoPickerView: View {
 
     /// The latest user-facing import error, if any.
     @State private var importErrorMessage: String?
-    /// Prepared local video awaiting the user's 2D vs. 180° SBS choice.
-    @State private var pendingPlayback: PendingLocalPlayback?
 
     // MARK: Body
 
@@ -125,25 +123,6 @@ struct LocalVideoPickerView: View {
             importTask = Task {
                 await importPhotoLibraryItem(newItem)
             }
-        }
-        .alert(
-            "Choose Playback Mode",
-            isPresented: isPlaybackModePromptPresented,
-            presenting: pendingPlayback
-        ) { pending in
-            Button("Play in 2D") {
-                startPendingPlayback(pending, in: .flat2D)
-            }
-
-            Button("Play in 180° SBS") {
-                startPendingPlayback(pending, in: .sideBySide180)
-            }
-
-            Button("Cancel", role: .cancel) {
-                pendingPlayback = nil
-            }
-        } message: { _ in
-            Text("Select whether to play this video in standard 2D or immersive 180° side-by-side.")
         }
         .onDisappear {
             cancelImport()
@@ -256,16 +235,17 @@ struct LocalVideoPickerView: View {
                         try accessManager.importPlayableMedia(from: url)
                     }
                     let preparedPlayerItem = await PlayerViewModel.makePreparedPlayerItem(for: media.asMediaSource)
+                    let detectedMode = await StereoVideoDetector.detectProjectionMode(
+                        for: media.streamURL,
+                        displayFilename: media.subtitle
+                    )
 
                     guard !Task.isCancelled else {
                         return
                     }
 
                     await MainActor.run {
-                        pendingPlayback = PendingLocalPlayback(
-                            mediaSource: media.asMediaSource,
-                            preparedPlayerItem: preparedPlayerItem
-                        )
+                        presentPlayback(for: media, preparedPlayerItem: preparedPlayerItem, mode: detectedMode)
                         finishImport()
                     }
                 } catch {
@@ -318,16 +298,17 @@ struct LocalVideoPickerView: View {
                 playbackLifetime: preparedMovie.playbackLifetime
             )
             let preparedPlayerItem = await PlayerViewModel.makePreparedPlayerItem(for: media.asMediaSource)
+            let detectedMode = await StereoVideoDetector.detectProjectionMode(
+                for: media.streamURL,
+                displayFilename: media.subtitle
+            )
 
             guard !Task.isCancelled else {
                 finishImport()
                 return
             }
 
-            pendingPlayback = PendingLocalPlayback(
-                mediaSource: media.asMediaSource,
-                preparedPlayerItem: preparedPlayerItem
-            )
+            presentPlayback(for: media, preparedPlayerItem: preparedPlayerItem, mode: detectedMode)
             finishImport()
         } catch {
             guard !isImportCancelled(error) else {
@@ -363,25 +344,16 @@ struct LocalVideoPickerView: View {
         }
     }
 
-    /// Binding that shows the playback mode prompt while a prepared local video is waiting.
-    private var isPlaybackModePromptPresented: Binding<Bool> {
-        Binding(
-            get: { pendingPlayback != nil },
-            set: { isPresented in
-                if !isPresented {
-                    pendingPlayback = nil
-                }
-            }
-        )
-    }
-
-    /// Launches the pending local video in the selected projection mode.
+    /// Creates a player session for a prepared local video and launches it in the detected mode.
     @MainActor
-    private func startPendingPlayback(_ pending: PendingLocalPlayback, in mode: StereoProjectionMode) {
-        pendingPlayback = nil
+    private func presentPlayback(
+        for media: LocalPlayableMedia,
+        preparedPlayerItem: AVPlayerItem,
+        mode: StereoProjectionMode
+    ) {
         let viewModel = PlayerViewModel(
-            mediaSource: pending.mediaSource,
-            preparedPlayerItem: pending.preparedPlayerItem
+            mediaSource: media.asMediaSource,
+            preparedPlayerItem: preparedPlayerItem
         )
         viewModel.setProjectionMode(mode)
         appModel.presentPlayer(viewModel)
@@ -486,14 +458,6 @@ struct LocalVideoPickerView: View {
             )
         }
     }
-}
-
-/// A prepared local video waiting for the user to choose 2D or 180° SBS playback.
-private struct PendingLocalPlayback {
-    /// The playable source retaining any file access or temporary file cleanup token.
-    let mediaSource: AnyPlayableMediaSource
-    /// The pre-configured player item ready to hand to `PlayerViewModel`.
-    let preparedPlayerItem: AVPlayerItem
 }
 
 /// The import mode used for videos selected from the user's photo library.
