@@ -23,6 +23,14 @@ struct ImmersivePlayerView: View {
     private static let stereoDomeHeightMeters: Float = 1.4
     /// Attachment identifier for floating VR playback controls.
     private static let controlsAttachmentID = "stereo-controls"
+    /// Maximum vertical tilt allowed when dragging the dome so the horizon never flips.
+    private static let maxPitchRadians: Float = .pi / 3
+    /// Minimum forward/backward distance offset (negative pushes the video farther away).
+    private static let minDistanceOffsetMeters: Float = -6.0
+    /// Maximum forward/backward distance offset (positive brings the front surface closer).
+    private static let maxDistanceOffsetMeters: Float = 5.0
+    /// Sensitivity converting magnify gesture scale changes into distance offset meters.
+    private static let magnifyDistanceScale: Float = 8.0
 
     // MARK: Environment
 
@@ -53,6 +61,18 @@ struct ImmersivePlayerView: View {
     @State private var isScrubbing = false
     /// Temporary scrubber value displayed while the user drags the playback bar.
     @State private var scrubbedTime: Double = 0
+    /// Committed horizontal rotation (yaw) applied to the stereo dome in radians.
+    @State private var domeYaw: Float = 0
+    /// Committed vertical tilt (pitch) applied to the stereo dome in radians.
+    @State private var domePitch: Float = 0
+    /// Yaw angle captured when a one-hand drag gesture begins.
+    @State private var dragStartYaw: Float?
+    /// Pitch angle captured when a one-hand drag gesture begins.
+    @State private var dragStartPitch: Float?
+    /// Committed distance offset moving the dome closer (positive) or farther (negative) along its view axis.
+    @State private var domeDistanceOffset: Float = 0
+    /// Distance offset captured when a two-hand magnify gesture begins.
+    @State private var magnifyStartDistanceOffset: Float?
     /// Optional error message shown if loading the stereo shader material fails.
     @State private var stereoErrorMessage: String?
 
@@ -110,6 +130,27 @@ struct ImmersivePlayerView: View {
                     }
                 }
         )
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 12)
+                .targetedToEntity(stereoDomeEntity)
+                .onChanged { value in
+                    handleDomeDragChanged(value)
+                }
+                .onEnded { _ in
+                    dragStartYaw = nil
+                    dragStartPitch = nil
+                }
+        )
+        .simultaneousGesture(
+            MagnifyGesture()
+                .targetedToEntity(stereoDomeEntity)
+                .onChanged { value in
+                    handleDomeMagnifyChanged(value)
+                }
+                .onEnded { _ in
+                    magnifyStartDistanceOffset = nil
+                }
+        )
         .onChange(of: appModel.activePlayerViewModel?.projectionMode ?? .flat2D) { _, newMode in
             Task {
                 await configureStereoDomeIfNeeded(for: newMode)
@@ -117,6 +158,7 @@ struct ImmersivePlayerView: View {
         }
         .onAppear {
             areControlsVisible = true
+            resetDomeTransform()
             appModel.setImmersiveSpacePresented(true)
         }
         .onDisappear {
@@ -220,6 +262,13 @@ struct ImmersivePlayerView: View {
                     Divider()
                         .frame(height: 24)
 
+                    if hasCustomDomeTransform {
+                        Button("Reset", systemImage: "arrow.counterclockwise") {
+                            resetDomeTransform()
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
                     Button("Exit VR", systemImage: "rectangle.on.rectangle") {
                         exitStereoMode(for: playerViewModel, closeVideo: false)
                     }
@@ -239,6 +288,108 @@ struct ImmersivePlayerView: View {
     }
 
     // MARK: Helpers
+
+    /// Whether the user has rotated or adjusted the distance of the VR dome.
+    private var hasCustomDomeTransform: Bool {
+        abs(domeYaw) > 0.001 || abs(domePitch) > 0.001 || abs(domeDistanceOffset) > 0.001
+    }
+
+    /// Rotates the stereo dome smoothly to follow a one-hand pinch-and-drag gesture.
+    private func handleDomeDragChanged(_ value: EntityTargetValue<DragGesture.Value>) {
+        // Ignore single-hand drag updates while a two-hand pinch/zoom is active.
+        guard appModel.activePlayerViewModel?.projectionMode.isStereoImmersive == true,
+              magnifyStartDistanceOffset == nil
+        else {
+            return
+        }
+
+        // Step 1: Latch the starting orientation when the drag begins.
+        if dragStartYaw == nil || dragStartPitch == nil {
+            dragStartYaw = domeYaw
+            dragStartPitch = domePitch
+        }
+
+        // Step 2: Convert start and current pinch locations into unit directions around the dome center.
+        let origin = SIMD3<Float>(0, Self.stereoDomeHeightMeters, 0)
+        let startScene = value.convert(value.startLocation3D, from: .local, to: .scene) - origin
+        let currentScene = value.convert(value.location3D, from: .local, to: .scene) - origin
+        let startLength = simd_length(startScene)
+        let currentLength = simd_length(currentScene)
+        guard startLength > 0.001, currentLength > 0.001 else {
+            return
+        }
+
+        let startDir = startScene / startLength
+        let currentDir = currentScene / currentLength
+
+        // Step 3: Compute signed yaw/pitch deltas so dragging right moves the video right and up moves it up.
+        let startYaw = atan2(startDir.x, -startDir.z)
+        let currentYaw = atan2(currentDir.x, -currentDir.z)
+        let yawDelta = Self.wrappedAngleDelta(from: startYaw, to: currentYaw)
+
+        let startPitch = asin(min(max(startDir.y, -1), 1))
+        let currentPitch = asin(min(max(currentDir.y, -1), 1))
+        let pitchDelta = currentPitch - startPitch
+
+        domeYaw = (dragStartYaw ?? domeYaw) - yawDelta
+        domePitch = min(max((dragStartPitch ?? domePitch) + pitchDelta, -Self.maxPitchRadians), Self.maxPitchRadians)
+        applyDomeTransform()
+    }
+
+    /// Moves the stereo dome closer or farther in response to a two-hand pinch gesture.
+    private func handleDomeMagnifyChanged(_ value: EntityTargetValue<MagnifyGesture.Value>) {
+        guard appModel.activePlayerViewModel?.projectionMode.isStereoImmersive == true else {
+            return
+        }
+
+        // Clear any pending drag anchor so switching from 1 hand to 2 hands never jumps rotation.
+        dragStartYaw = nil
+        dragStartPitch = nil
+
+        if magnifyStartDistanceOffset == nil {
+            magnifyStartDistanceOffset = domeDistanceOffset
+        }
+
+        let scaleDelta = Float(value.magnification - 1.0)
+        let nextOffset = (magnifyStartDistanceOffset ?? domeDistanceOffset) + scaleDelta * Self.magnifyDistanceScale
+        domeDistanceOffset = min(max(nextOffset, Self.minDistanceOffsetMeters), Self.maxDistanceOffsetMeters)
+        applyDomeTransform()
+    }
+
+    /// Applies the current yaw, pitch, and distance offset to `stereoDomeEntity`.
+    private func applyDomeTransform() {
+        let yawRotation = simd_quatf(angle: domeYaw, axis: [0, 1, 0])
+        let pitchRotation = simd_quatf(angle: domePitch, axis: [1, 0, 0])
+        let orientation = yawRotation * pitchRotation
+        let basePosition = SIMD3<Float>(0, Self.stereoDomeHeightMeters, 0)
+        let forward = orientation.act(SIMD3<Float>(0, 0, -1))
+
+        stereoDomeEntity.transform.rotation = orientation
+        stereoDomeEntity.position = basePosition - forward * domeDistanceOffset
+    }
+
+    /// Restores the stereo dome to its default centered orientation and distance.
+    private func resetDomeTransform() {
+        domeYaw = 0
+        domePitch = 0
+        domeDistanceOffset = 0
+        dragStartYaw = nil
+        dragStartPitch = nil
+        magnifyStartDistanceOffset = nil
+        applyDomeTransform()
+    }
+
+    /// Returns the shortest signed angular difference in `[-π, π]` between two radians angles.
+    private static func wrappedAngleDelta(from start: Float, to end: Float) -> Float {
+        var delta = end - start
+        while delta > .pi {
+            delta -= 2 * .pi
+        }
+        while delta < -.pi {
+            delta += 2 * .pi
+        }
+        return delta
+    }
 
     /// Returns the scrubber value while dragging, otherwise the player's current timestamp.
     private func displayedTime(for playerViewModel: PlayerViewModel) -> Double {
