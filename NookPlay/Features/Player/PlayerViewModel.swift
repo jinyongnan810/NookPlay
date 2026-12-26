@@ -270,7 +270,7 @@ final class PlayerViewModel: Identifiable {
             }
         }
 
-        let interval = CMTime(seconds: 2, preferredTimescale: 600)
+        let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
         timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             Task { @MainActor in
                 guard let self else {

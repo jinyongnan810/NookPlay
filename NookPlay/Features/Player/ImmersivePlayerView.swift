@@ -12,8 +12,8 @@ import SwiftUI
 /// The content shown inside the app's immersive playback scene.
 ///
 /// In flat 2D mode, the system docks the full-screen AVKit player into the
-/// RealityKit environment. In stereoscopic SBS modes, this view renders an
-/// inward-facing 180° or 360° dome driven by `StereoVideoRenderer`.
+/// RealityKit environment. In 180° SBS mode, this view renders an inward-facing
+/// dome driven by `StereoVideoRenderer`.
 struct ImmersivePlayerView: View {
     // MARK: Constants
 
@@ -49,6 +49,10 @@ struct ImmersivePlayerView: View {
     @State private var activeDomeMode: StereoProjectionMode?
     /// Whether the floating VR control bar is currently shown inside the dome.
     @State private var areControlsVisible = true
+    /// Tracks whether the user is actively dragging the VR playback scrubber.
+    @State private var isScrubbing = false
+    /// Temporary scrubber value displayed while the user drags the playback bar.
+    @State private var scrubbedTime: Double = 0
     /// Optional error message shown if loading the stereo shader material fails.
     @State private var stereoErrorMessage: String?
 
@@ -155,6 +159,42 @@ struct ImmersivePlayerView: View {
                         .foregroundStyle(.red)
                 }
 
+                // Playback scrubber row with elapsed and total timestamps.
+                HStack(spacing: 12) {
+                    Text(Self.formatTimestamp(displayedTime(for: playerViewModel)))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 44, alignment: .trailing)
+
+                    Slider(
+                        value: Binding(
+                            get: {
+                                displayedTime(for: playerViewModel)
+                            },
+                            set: { newValue in
+                                scrubbedTime = newValue
+                            }
+                        ),
+                        in: 0 ... max(playerViewModel.duration, 1),
+                        onEditingChanged: { editing in
+                            if editing {
+                                scrubbedTime = playerViewModel.currentTime
+                                isScrubbing = true
+                            } else {
+                                let targetTime = scrubbedTime
+                                isScrubbing = false
+                                playerViewModel.seek(to: targetTime)
+                            }
+                        }
+                    )
+                    .disabled(playerViewModel.duration <= 0)
+
+                    Text(playerViewModel.duration > 0 ? Self.formatTimestamp(playerViewModel.duration) : "--:--")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 44, alignment: .leading)
+                }
+
                 HStack(spacing: 16) {
                     Button {
                         playerViewModel.skip(by: -10)
@@ -180,18 +220,6 @@ struct ImmersivePlayerView: View {
                     Divider()
                         .frame(height: 24)
 
-                    Button("180° SBS") {
-                        playerViewModel.setProjectionMode(.sideBySide180)
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(playerViewModel.projectionMode == .sideBySide180 ? .accentColor : nil)
-
-                    Button("360° SBS") {
-                        playerViewModel.setProjectionMode(.sideBySide360)
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(playerViewModel.projectionMode == .sideBySide360 ? .accentColor : nil)
-
                     Button("Exit VR", systemImage: "rectangle.on.rectangle") {
                         exitStereoMode(for: playerViewModel, closeVideo: false)
                     }
@@ -203,13 +231,39 @@ struct ImmersivePlayerView: View {
                     .buttonStyle(.bordered)
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
+            .frame(minWidth: 460)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
             .glassBackgroundEffect()
         }
     }
 
     // MARK: Helpers
+
+    /// Returns the scrubber value while dragging, otherwise the player's current timestamp.
+    private func displayedTime(for playerViewModel: PlayerViewModel) -> Double {
+        let upperBound = max(playerViewModel.duration, 1)
+        let rawTime = isScrubbing ? scrubbedTime : playerViewModel.currentTime
+        return min(max(rawTime, 0), upperBound)
+    }
+
+    /// Formats a playback timestamp in seconds as `m:ss` or `h:mm:ss`.
+    private static func formatTimestamp(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else {
+            return "0:00"
+        }
+
+        let totalSeconds = Int(seconds.rounded(.down))
+        let hours = totalSeconds / 3600
+        let minutes = (totalSeconds % 3600) / 60
+        let remainingSeconds = totalSeconds % 60
+
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, remainingSeconds)
+        }
+
+        return String(format: "%d:%02d", minutes, remainingSeconds)
+    }
 
     /// Exits the stereo dome and restores the primary window, optionally closing the active video.
     private func exitStereoMode(for playerViewModel: PlayerViewModel, closeVideo: Bool) {
@@ -254,7 +308,7 @@ struct ImmersivePlayerView: View {
             return
         }
 
-        // Step 1: Rebuild the dome mesh and tap collision shape when switching between 180° and 360°.
+        // Step 1: Rebuild the 180° dome mesh and tap collision shape if not yet configured.
         if activeDomeMode != mode {
             do {
                 let mesh = try StereoDomeMesh.makeMesh(for: mode)

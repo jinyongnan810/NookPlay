@@ -121,12 +121,6 @@ struct PlayerView: View {
                     await enterStereoImmersiveMode(.sideBySide180)
                 }
             }
-
-            Button("360° SBS", systemImage: "globe") {
-                Task {
-                    await enterStereoImmersiveMode(.sideBySide360)
-                }
-            }
         }
         .task {
             await viewModel.prepare()
@@ -174,7 +168,7 @@ struct PlayerView: View {
 
     /// Switches playback into the RealityKit stereo dome for the requested SBS projection.
     ///
-    /// - Parameter mode: The target stereoscopic projection (`sideBySide180` or `sideBySide360`).
+    /// - Parameter mode: The target stereoscopic projection (`sideBySide180`).
     private func enterStereoImmersiveMode(_ mode: StereoProjectionMode) async {
         // Step 1: Close any website immersive space before opening the player space.
         if appModel.isWebImmersiveSpacePresented {

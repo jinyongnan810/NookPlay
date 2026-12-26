@@ -14,8 +14,6 @@ enum StereoProjectionMode: String, CaseIterable, Identifiable {
     case flat2D
     /// Stereoscopic 180-degree side-by-side equirectangular playback in an immersive dome.
     case sideBySide180
-    /// Stereoscopic 360-degree side-by-side equirectangular playback in an immersive sphere.
-    case sideBySide360
 
     /// Stable identifier for SwiftUI pickers and loops.
     var id: String {
@@ -29,8 +27,6 @@ enum StereoProjectionMode: String, CaseIterable, Identifiable {
             "2D"
         case .sideBySide180:
             "180° SBS"
-        case .sideBySide360:
-            "360° SBS"
         }
     }
 
@@ -46,13 +42,11 @@ enum StereoProjectionMode: String, CaseIterable, Identifiable {
             0
         case .sideBySide180:
             .pi
-        case .sideBySide360:
-            .pi * 2
         }
     }
 }
 
-/// Builds inward-facing spherical meshes for equirectangular 180° and 360° playback.
+/// Builds inward-facing spherical meshes for equirectangular 180° playback.
 enum StereoDomeMesh {
     /// Default sphere radius in meters around the viewer.
     static let defaultRadius: Float = 10.0
@@ -60,7 +54,7 @@ enum StereoDomeMesh {
     /// Generates an inward-facing equirectangular mesh centered at the origin facing `-Z`.
     ///
     /// - Parameters:
-    ///   - mode: The target projection mode (`sideBySide180` or `sideBySide360`).
+    ///   - mode: The target projection mode (`sideBySide180`).
     ///   - radius: The distance in meters from the viewer to the inner surface.
     ///   - horizontalSegments: Number of columns around the azimuth span.
     ///   - verticalSegments: Number of rows from nadir (`-π/2`) to zenith (`+π/2`).
