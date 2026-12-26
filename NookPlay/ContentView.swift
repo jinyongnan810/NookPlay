@@ -30,23 +30,21 @@ struct ContentView: View {
             }
             .tag(AppTab.local)
 
-            #if DEBUG
-                NavigationStack(path: $appModel.webNavigationPath) {
-                    WebEntryView()
-                        .navigationDestination(for: WebDestination.self) { destination in
-                            WebBrowserView(initialURL: appModel.lastVisitedWebURL ?? destination.url)
-                        }
-                }
-                .onChange(of: appModel.webNavigationPath) { _, newPath in
-                    if newPath.isEmpty {
-                        appModel.resetWebSessionNavigation()
+            NavigationStack(path: $appModel.webNavigationPath) {
+                WebEntryView()
+                    .navigationDestination(for: WebDestination.self) { destination in
+                        WebBrowserView(initialURL: appModel.lastVisitedWebURL ?? destination.url)
                     }
+            }
+            .onChange(of: appModel.webNavigationPath) { _, newPath in
+                if newPath.isEmpty {
+                    appModel.resetWebSessionNavigation()
                 }
-                .tabItem {
-                    Label("Web", systemImage: "network")
-                }
-                .tag(AppTab.web)
-            #endif
+            }
+            .tabItem {
+                Label("Web", systemImage: "network")
+            }
+            .tag(AppTab.web)
 
             NavigationStack {
                 MediaServerView()
