@@ -47,7 +47,7 @@ struct ImmersivePlayerView: View {
     @State private var updateSubscription: EventSubscription?
     /// Last projection mode applied to the dome mesh.
     @State private var activeDomeMode: StereoProjectionMode?
-    /// Whether the full floating VR control bar is expanded or collapsed to a small pill.
+    /// Whether the floating VR control bar is currently shown inside the dome.
     @State private var areControlsVisible = true
     /// Optional error message shown if loading the stereo shader material fails.
     @State private var stereoErrorMessage: String?
@@ -93,6 +93,19 @@ struct ImmersivePlayerView: View {
                 stereoControlsBar
             }
         }
+        .gesture(
+            SpatialTapGesture()
+                .targetedToEntity(stereoDomeEntity)
+                .onEnded { _ in
+                    guard appModel.activePlayerViewModel?.projectionMode.isStereoImmersive == true else {
+                        return
+                    }
+
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        areControlsVisible.toggle()
+                    }
+                }
+        )
         .onChange(of: appModel.activePlayerViewModel?.projectionMode ?? .flat2D) { _, newMode in
             Task {
                 await configureStereoDomeIfNeeded(for: newMode)
@@ -130,90 +143,68 @@ struct ImmersivePlayerView: View {
     /// Floating playback and projection controls displayed inside the stereo dome.
     @ViewBuilder
     private var stereoControlsBar: some View {
-        if let playerViewModel = appModel.activePlayerViewModel, playerViewModel.projectionMode.isStereoImmersive {
-            if areControlsVisible {
-                VStack(spacing: 12) {
-                    if let stereoErrorMessage {
-                        Text(stereoErrorMessage)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                    }
-
-                    HStack(spacing: 16) {
-                        Button {
-                            playerViewModel.skip(by: -10)
-                        } label: {
-                            Image(systemName: "gobackward.10")
-                        }
-                        .buttonStyle(.bordered)
-
-                        Button {
-                            playerViewModel.togglePlayback()
-                        } label: {
-                            Image(systemName: playerViewModel.isPlaying ? "pause.fill" : "play.fill")
-                        }
-                        .buttonStyle(.borderedProminent)
-
-                        Button {
-                            playerViewModel.skip(by: 10)
-                        } label: {
-                            Image(systemName: "goforward.10")
-                        }
-                        .buttonStyle(.bordered)
-
-                        Divider()
-                            .frame(height: 24)
-
-                        Button("180° SBS") {
-                            playerViewModel.setProjectionMode(.sideBySide180)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(playerViewModel.projectionMode == .sideBySide180 ? .accentColor : nil)
-
-                        Button("360° SBS") {
-                            playerViewModel.setProjectionMode(.sideBySide360)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(playerViewModel.projectionMode == .sideBySide360 ? .accentColor : nil)
-
-                        Button("Hide", systemImage: "eye.slash") {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                areControlsVisible = false
-                            }
-                        }
-                        .buttonStyle(.bordered)
-
-                        Button("Exit VR", systemImage: "rectangle.on.rectangle") {
-                            exitStereoMode(for: playerViewModel, closeVideo: false)
-                        }
-                        .buttonStyle(.bordered)
-
-                        Button("Done", systemImage: "xmark") {
-                            exitStereoMode(for: playerViewModel, closeVideo: true)
-                        }
-                        .buttonStyle(.bordered)
-                    }
+        if let playerViewModel = appModel.activePlayerViewModel,
+           playerViewModel.projectionMode.isStereoImmersive,
+           areControlsVisible
+        {
+            VStack(spacing: 12) {
+                if let stereoErrorMessage {
+                    Text(stereoErrorMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 14)
-                .glassBackgroundEffect()
-            } else {
-                // Keep a tiny translucent toggle pill when collapsed so the user can always bring
-                // the control bar back without leaving immersion.
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        areControlsVisible = true
+
+                HStack(spacing: 16) {
+                    Button {
+                        playerViewModel.skip(by: -10)
+                    } label: {
+                        Image(systemName: "gobackward.10")
                     }
-                } label: {
-                    Label("Controls", systemImage: "slider.horizontal.3")
-                        .font(.caption)
+                    .buttonStyle(.bordered)
+
+                    Button {
+                        playerViewModel.togglePlayback()
+                    } label: {
+                        Image(systemName: playerViewModel.isPlaying ? "pause.fill" : "play.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    Button {
+                        playerViewModel.skip(by: 10)
+                    } label: {
+                        Image(systemName: "goforward.10")
+                    }
+                    .buttonStyle(.bordered)
+
+                    Divider()
+                        .frame(height: 24)
+
+                    Button("180° SBS") {
+                        playerViewModel.setProjectionMode(.sideBySide180)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(playerViewModel.projectionMode == .sideBySide180 ? .accentColor : nil)
+
+                    Button("360° SBS") {
+                        playerViewModel.setProjectionMode(.sideBySide360)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(playerViewModel.projectionMode == .sideBySide360 ? .accentColor : nil)
+
+                    Button("Exit VR", systemImage: "rectangle.on.rectangle") {
+                        exitStereoMode(for: playerViewModel, closeVideo: false)
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button("Done", systemImage: "xmark") {
+                        exitStereoMode(for: playerViewModel, closeVideo: true)
+                    }
+                    .buttonStyle(.bordered)
                 }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .glassBackgroundEffect()
-                .opacity(0.45)
             }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+            .glassBackgroundEffect()
         }
     }
 
@@ -248,24 +239,29 @@ struct ImmersivePlayerView: View {
         let isStereo = mode.isStereoImmersive
         environmentRoot.isEnabled = !isStereo
         stereoDomeEntity.isEnabled = isStereo
-        attachments.entity(for: Self.controlsAttachmentID)?.isEnabled = isStereo
+        attachments.entity(for: Self.controlsAttachmentID)?.isEnabled = isStereo && areControlsVisible
     }
 
     /// Builds the spherical mesh and binds `StereoVideoRenderer` when entering a stereo mode.
     private func configureStereoDomeIfNeeded(for mode: StereoProjectionMode) async {
         guard mode.isStereoImmersive else {
             stereoRenderer.detach()
+            stereoDomeEntity.components.remove(CollisionComponent.self)
+            stereoDomeEntity.components.remove(InputTargetComponent.self)
             activeDomeMode = nil
             stereoErrorMessage = nil
             return
         }
 
-        // Step 1: Rebuild the spherical dome mesh only when switching between 180° and 360°.
+        // Step 1: Rebuild the dome mesh and tap collision shape when switching between 180° and 360°.
         if activeDomeMode != mode {
             do {
                 let mesh = try StereoDomeMesh.makeMesh(for: mode)
                 let existingMaterials = stereoDomeEntity.model?.materials ?? []
                 stereoDomeEntity.model = ModelComponent(mesh: mesh, materials: existingMaterials)
+                let collisionShape = try await ShapeResource.generateStaticMesh(from: mesh)
+                stereoDomeEntity.components.set(CollisionComponent(shapes: [collisionShape]))
+                stereoDomeEntity.components.set(InputTargetComponent())
                 activeDomeMode = mode
                 stereoErrorMessage = nil
             } catch {
