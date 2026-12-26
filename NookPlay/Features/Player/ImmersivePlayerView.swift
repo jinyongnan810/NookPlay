@@ -18,11 +18,11 @@ struct ImmersivePlayerView: View {
 
     /// Root node name for the docked 2D theater environment.
     private static let environmentRootName = "dark-environment"
-    /// Entity name of the live light-spill floor plane inside `NookPlay.reality`.
+    /// Entity name of the live light-spill floor plane inside `Scene.reality`.
     private static let groundEntityName = "Ground"
     /// Entity name assigned to the cloned live light-spill ceiling plane.
     private static let ceilingEntityName = "Ceiling"
-    /// Entity name of the docked video region inside `NookPlay.reality`.
+    /// Entity name of the docked video region inside `Scene.reality`.
     private static let videoDockEntityName = "Video_Dock"
     /// Fixed width of the `DockingRegionComponent` bounding box in meters.
     private static let dockingRegionWidthMeters: Float = 30
@@ -113,8 +113,8 @@ struct ImmersivePlayerView: View {
 
     var body: some View {
         RealityView { content, attachments in
-            // Step 1: Load `NookPlay.reality`, align `Video_Dock`, and mirror live light-spill `Ground` onto the ceiling.
-            if let scene = try? await Entity(named: "NookPlay") {
+            // Step 1: Load `Scene.reality`, align `Video_Dock`, and mirror live light-spill `Ground` onto the ceiling.
+            if let scene = try? await Entity(named: "Scene") {
                 environmentRoot.addChild(scene)
                 installTheaterSpillIfNeeded(in: scene)
             }

@@ -301,6 +301,26 @@ shader_graph: {
 					y: 423.702880859375
 				}
 			}
+			{
+				__uuid: "ce5e33b3-8527-4ca8-a041-ab39a83e07c3"
+				type: "ND_multiply_color3FA"
+				label: "AttenuationMultiply"
+				position: {
+					__uuid: "cdc1fd08-2f84-4828-85e3-f84b461a4049"
+					x: 2600
+					y: -80
+				}
+			}
+			{
+				__uuid: "7b90d4bb-4d29-43c5-8fbe-b03ec8ab64df"
+				type: "ND_realitykit_unlit_surfaceshader"
+				label: "UnlitSurface"
+				position: {
+					__uuid: "b5d077bf-7257-4d07-9e47-56ec70e8b296"
+					x: 2880
+					y: -80
+				}
+			}
 		]
 		connections: [
 			{
@@ -493,8 +513,29 @@ shader_graph: {
 				to_connector_hash: "ea2298b545b7e617"
 			}
 			{
-				__uuid: "ea6ec7de-a772-241e-4521-9c1d7bd777ac"
-				from_node: "37647f79-5c98-e54a-57f7-d7bb2959c20f"
+				__uuid: "e74b80a3-90a9-48d3-87c3-7ddbe9b93fe8"
+				from_node: "567b1c07-0257-26cf-ccb0-d08dbad47137"
+				to_node: "ce5e33b3-8527-4ca8-a041-ab39a83e07c3"
+				from_connector_hash: "685a9889b8402b60"
+				to_connector_hash: "d4fced42816f7f38"
+			}
+			{
+				__uuid: "0b4d8cc5-baa6-405e-b400-1d1f691a9c2c"
+				from_node: "8a66bc36-6c40-400c-aad4-4211f21beedd"
+				to_node: "ce5e33b3-8527-4ca8-a041-ab39a83e07c3"
+				from_connector_hash: "40b857f1ebd027ef"
+				to_connector_hash: "c5e87a34cd64a44d"
+			}
+			{
+				__uuid: "af70e474-a956-4533-b766-df191f1ac5e6"
+				from_node: "ce5e33b3-8527-4ca8-a041-ab39a83e07c3"
+				to_node: "7b90d4bb-4d29-43c5-8fbe-b03ec8ab64df"
+				from_connector_hash: "685a9889b8402b60"
+				to_connector_hash: "06776ddaf0290228"
+			}
+			{
+				__uuid: "2de2ce14-b3bf-4fee-a888-c4ca2dc2eb0d"
+				from_node: "7b90d4bb-4d29-43c5-8fbe-b03ec8ab64df"
 				to_node: "989e1723-4e2a-fbc4-6235-74efa5b5dd06"
 				from_connector_hash: "685a9889b8402b60"
 				to_connector_hash: "c1549ebf90daa052"
@@ -693,7 +734,6 @@ shader_graph: {
 				data: {
 					__type: "tm_float"
 					__uuid: "6cda4057-2290-355b-92c5-03782f7c102e"
-					float: 0.0010000000474974513
 				}
 			}
 			{
@@ -759,6 +799,27 @@ shader_graph: {
 					__uuid: "b0cea8c7-b449-4f8c-f8aa-d49d4300dd9f"
 					enum_type: "4ef730b38709ac8e"
 					enum_value: "clamp"
+				}
+			}
+			{
+				__uuid: "cd55f757-f3a7-3e7d-62fc-5d0e429c8a3d"
+				to_node: "37647f79-5c98-e54a-57f7-d7bb2959c20f"
+				to_connector_hash: "cb836048226639e6"
+				data: {
+					__type: "tm_color_aces2065_rgb"
+					__uuid: "0715253b-d71a-6b15-0dd4-62eedac49608"
+					r: 0
+					g: 0
+					b: 0
+				}
+			}
+			{
+				__uuid: "9d57732e-195f-4295-a942-bd3813024cbc"
+				to_node: "7b90d4bb-4d29-43c5-8fbe-b03ec8ab64df"
+				to_connector_hash: "b80d4bd0606dc43f"
+				data: {
+					__type: "tm_bool"
+					__uuid: "4ccf589f-7906-4d06-9bb2-7193307558e6"
 				}
 			}
 		]
