@@ -77,6 +77,12 @@ struct WebBrowserView: View {
             viewModel.onDismissImmersiveEnvironment = { environment in
                 await dismissWebImmersiveEnvironment(environment)
             }
+            viewModel.onURLChanged = { url in
+                appModel.lastVisitedWebURL = url
+            }
+            if let currentURL = viewModel.currentURL {
+                appModel.lastVisitedWebURL = currentURL
+            }
         }
         .onChange(of: appModel.isPlayerPresented) { _, isPresented in
             guard !isPresented else {

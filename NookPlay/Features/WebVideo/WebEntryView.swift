@@ -9,6 +9,8 @@ import SwiftUI
 
 /// The entry screen for the app's web video flow.
 struct WebEntryView: View {
+    /// Shared app state retaining the Web tab navigation stack across VR window dismissal.
+    @Environment(AppModel.self) private var appModel
     /// The persisted URL text shown when the user returns to the web entry screen.
     @AppStorage("webVideoPrefilledAddress") private var storedAddressText = ""
 
@@ -16,8 +18,6 @@ struct WebEntryView: View {
 
     /// The free-form URL text entered by the user.
     @State private var addressText = ""
-    /// The next browser destination requested by the user.
-    @State private var destination: WebDestination?
     /// The latest validation error for URL entry.
     @State private var errorMessage: String?
 
@@ -60,9 +60,6 @@ struct WebEntryView: View {
                 addressText = storedAddressText
             }
         }
-        .navigationDestination(item: $destination) { destination in
-            WebBrowserView(initialURL: destination.url)
-        }
     }
 
     // MARK: Actions
@@ -78,18 +75,7 @@ struct WebEntryView: View {
         storedAddressText = trimmedAddressText.isEmpty ? normalizedURL.absoluteString : trimmedAddressText
         addressText = storedAddressText
         errorMessage = nil
-        destination = WebDestination(url: normalizedURL)
-    }
-}
-
-/// A navigation payload for the web browser destination.
-private struct WebDestination: Identifiable, Hashable {
-    /// The destination URL to load in the in-app browser.
-    let url: URL
-
-    /// A stable identity for navigation updates.
-    var id: String {
-        url.absoluteString
+        appModel.openWebDestination(normalizedURL)
     }
 }
 
@@ -97,4 +83,5 @@ private struct WebDestination: Identifiable, Hashable {
     NavigationStack {
         WebEntryView()
     }
+    .environment(AppModel())
 }

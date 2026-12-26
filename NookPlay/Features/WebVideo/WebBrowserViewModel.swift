@@ -62,6 +62,9 @@ final class WebBrowserViewModel {
     /// The hosted web view, retained weakly to avoid lifecycle cycles.
     @ObservationIgnored
     private weak var webView: WKWebView?
+    /// KVO observation catching SPA (`pushState` / `replaceState`) URL changes that skip navigation delegates.
+    @ObservationIgnored
+    private var urlObservation: NSKeyValueObservation?
     /// Called when the browser resolves a media URL that can be handed to the native player.
     @ObservationIgnored
     var onNativePlaybackRequested: NativePlaybackRequestHandler?
@@ -71,6 +74,9 @@ final class WebBrowserViewModel {
     /// Called when a website requests dismissing its immersive environment.
     @ObservationIgnored
     var onDismissImmersiveEnvironment: ImmersiveEnvironmentDismissHandler?
+    /// Called whenever the web view navigates to a new URL so app state can restore it after VR.
+    @ObservationIgnored
+    var onURLChanged: (@MainActor (URL) -> Void)?
 
     /// Exposes the currently attached web view for lifecycle ownership checks.
     var attachedWebView: WKWebView? {
@@ -95,6 +101,15 @@ final class WebBrowserViewModel {
     func attach(webView: WKWebView) {
         let shouldLoadInitialURL = self.webView !== webView
         self.webView = webView
+
+        if shouldLoadInitialURL {
+            urlObservation = webView.observe(\.url, options: [.new]) { [weak self] webView, _ in
+                Task { @MainActor [weak self, webView] in
+                    self?.syncState(from: webView)
+                }
+            }
+        }
+
         syncState(from: webView)
 
         if shouldLoadInitialURL, webView.url == nil {
@@ -116,7 +131,10 @@ final class WebBrowserViewModel {
     ///
     /// - Parameter webView: The web view to read from.
     func syncState(from webView: WKWebView) {
-        currentURL = webView.url ?? currentURL
+        if let url = webView.url, url != currentURL {
+            currentURL = url
+            onURLChanged?(url)
+        }
         pageTitle = webView.title ?? pageTitle
         isLoading = webView.isLoading
     }
@@ -195,6 +213,8 @@ final class WebBrowserViewModel {
             return
         }
 
+        // Capture the live URL right before dismissing the window (covers SPA route updates).
+        syncState(from: webView)
         await stopWebMediaPresentations(in: webView)
         onNativePlaybackRequested?(mediaSource, .sideBySide180)
     }
@@ -207,7 +227,16 @@ final class WebBrowserViewModel {
             return
         }
 
-        // Step 1: Resolve stream URL and forward captured headers/cookies from `WKWebView`.
+        // Step 1: Sync the current URL (including SPA page URL) and forward captured headers/cookies.
+        syncState(from: webView)
+        if let rawPageURL = payload["pageURL"] as? String,
+           let pageURL = URL(string: rawPageURL),
+           pageURL != currentURL
+        {
+            currentURL = pageURL
+            onURLChanged?(pageURL)
+        }
+
         let requestHeaders = await makeRequestHeaders(from: payload, webView: webView)
         guard let mediaSource = makePlayableMediaSource(from: payload, requestHeaders: requestHeaders) else {
             return

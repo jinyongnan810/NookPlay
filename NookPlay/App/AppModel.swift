@@ -9,6 +9,27 @@ import Foundation
 import Observation
 import WebKit
 
+/// The top-level tabs shown in the main app window.
+enum AppTab: Hashable {
+    /// Local video library and photo picker.
+    case local
+    /// In-app web video browser.
+    case web
+    /// Local network DLNA/UPnP media servers.
+    case mediaServer
+}
+
+/// A navigation payload for an opened web browser destination.
+struct WebDestination: Identifiable, Hashable {
+    /// The destination URL to load in the in-app browser.
+    let url: URL
+
+    /// A stable identity for navigation updates.
+    var id: String {
+        url.absoluteString
+    }
+}
+
 /// Shared application state coordinating navigation, native playback, and immersive spaces.
 @MainActor
 @Observable
@@ -29,6 +50,13 @@ final class AppModel {
     /// This stays in shared app state so feature views can trigger navigation
     /// without directly owning or rebuilding the root stack.
     var path: [AppRoute] = []
+    /// The currently selected top-level tab, preserved across VR window dismissal and reopen.
+    var selectedTab: AppTab = .local
+    /// The active navigation stack inside the Web tab, preserved across VR window dismissal.
+    var webNavigationPath: [WebDestination] = []
+    /// The most recently visited URL inside the Web tab so reopening restores the exact page.
+    @ObservationIgnored
+    var lastVisitedWebURL: URL?
 
     /// The current shared playback session, if one is active.
     var activePlayerViewModel: PlayerViewModel?
@@ -61,6 +89,15 @@ final class AppModel {
     /// - Parameter route: The app route to display next.
     func open(_ route: AppRoute) {
         path.append(route)
+    }
+
+    /// Opens a URL inside the Web tab navigation stack.
+    ///
+    /// - Parameter url: The initial web destination to load.
+    func openWebDestination(_ url: URL) {
+        selectedTab = .web
+        lastVisitedWebURL = url
+        webNavigationPath = [WebDestination(url: url)]
     }
 
     // MARK: Native Playback

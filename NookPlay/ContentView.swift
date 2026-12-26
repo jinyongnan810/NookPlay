@@ -13,26 +13,15 @@ import SwiftUI
 struct ContentView: View {
     // MARK: Environment
 
+    /// Shared app state holding tab selection, web navigation stack, and playback session.
     @Environment(AppModel.self) private var appModel
-
-    // MARK: Tabs
-
-    /// The top-level tabs shown in the main window.
-    private enum AppTab: Hashable {
-        case local
-        case web
-        case mediaServer
-    }
-
-    // MARK: State
-
-    /// The currently selected top-level app tab.
-    @State private var selectedTab: AppTab = .local
 
     // MARK: Body
 
     var body: some View {
-        TabView(selection: $selectedTab) {
+        @Bindable var appModel = appModel
+
+        TabView(selection: $appModel.selectedTab) {
             NavigationStack {
                 LocalVideoPickerView()
             }
@@ -42,8 +31,16 @@ struct ContentView: View {
             .tag(AppTab.local)
 
             #if DEBUG
-                NavigationStack {
+                NavigationStack(path: $appModel.webNavigationPath) {
                     WebEntryView()
+                        .navigationDestination(for: WebDestination.self) { destination in
+                            WebBrowserView(initialURL: appModel.lastVisitedWebURL ?? destination.url)
+                        }
+                }
+                .onChange(of: appModel.webNavigationPath) { _, newPath in
+                    if newPath.isEmpty {
+                        appModel.lastVisitedWebURL = nil
+                    }
                 }
                 .tabItem {
                     Label("Web", systemImage: "network")
