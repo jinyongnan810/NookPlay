@@ -25,6 +25,8 @@ struct ImmersivePlayerView: View {
     private static let controlsAttachmentID = "stereo-controls"
     /// Maximum vertical tilt allowed when dragging the dome so the horizon never flips.
     private static let maxPitchRadians: Float = .pi / 3
+    /// Multiplier controlling how quickly one-hand drag gestures rotate the VR dome.
+    private static let dragRotationSensitivity: Float = 2.0
     /// Minimum forward/backward distance offset (negative pushes the video farther away).
     private static let minDistanceOffsetMeters: Float = -6.0
     /// Maximum forward/backward distance offset (positive brings the front surface closer).
@@ -331,8 +333,11 @@ struct ImmersivePlayerView: View {
         let currentPitch = asin(min(max(currentDir.y, -1), 1))
         let pitchDelta = currentPitch - startPitch
 
-        domeYaw = (dragStartYaw ?? domeYaw) - yawDelta
-        domePitch = min(max((dragStartPitch ?? domePitch) + pitchDelta, -Self.maxPitchRadians), Self.maxPitchRadians)
+        domeYaw = (dragStartYaw ?? domeYaw) - yawDelta * Self.dragRotationSensitivity
+        domePitch = min(
+            max((dragStartPitch ?? domePitch) + pitchDelta * Self.dragRotationSensitivity, -Self.maxPitchRadians),
+            Self.maxPitchRadians
+        )
         applyDomeTransform()
     }
 
