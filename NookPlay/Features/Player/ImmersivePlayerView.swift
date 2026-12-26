@@ -23,6 +23,12 @@ struct ImmersivePlayerView: View {
     private static let stereoDomeHeightMeters: Float = 1.4
     /// Attachment identifier for floating VR playback controls.
     private static let controlsAttachmentID = "stereo-controls"
+    /// Duration before the VR control panel automatically fades out after inactivity.
+    private static let controlsAutoHideDelay: Duration = .seconds(5)
+    /// Fade-in duration used when revealing the VR control panel.
+    private static let controlsFadeInDuration: Double = 0.18
+    /// Fade-out duration used when hiding the VR control panel.
+    private static let controlsFadeOutDuration: Double = 0.35
     /// Maximum vertical tilt allowed when dragging the dome so the horizon never flips.
     private static let maxPitchRadians: Float = .pi / 3
     /// Multiplier controlling how quickly one-hand drag gestures rotate the VR dome.
@@ -59,6 +65,8 @@ struct ImmersivePlayerView: View {
     @State private var activeDomeMode: StereoProjectionMode?
     /// Whether the floating VR control bar is currently shown inside the dome.
     @State private var areControlsVisible = true
+    /// Pending countdown task that hides the VR control bar after inactivity.
+    @State private var controlsAutoHideTask: Task<Void, Never>?
     /// Tracks whether the user is actively dragging the VR playback scrubber.
     @State private var isScrubbing = false
     /// Temporary scrubber value displayed while the user drags the playback bar.
@@ -135,9 +143,7 @@ struct ImmersivePlayerView: View {
                     case .first:
                         resetDomeTransform()
                     case .second:
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            areControlsVisible.toggle()
-                        }
+                        toggleControlsVisibility()
                     }
                 }
         )
@@ -168,11 +174,12 @@ struct ImmersivePlayerView: View {
             }
         }
         .onAppear {
-            areControlsVisible = true
+            showControlsAndScheduleAutoHide()
             resetDomeTransform()
             appModel.setImmersiveSpacePresented(true)
         }
         .onDisappear {
+            cancelControlsAutoHide()
             updateSubscription?.cancel()
             updateSubscription = nil
             stereoRenderer.detach()
@@ -202,8 +209,7 @@ struct ImmersivePlayerView: View {
     @ViewBuilder
     private var stereoControlsBar: some View {
         if let playerViewModel = appModel.activePlayerViewModel,
-           playerViewModel.projectionMode.isStereoImmersive,
-           areControlsVisible
+           playerViewModel.projectionMode.isStereoImmersive
         {
             StereoControlsBar(
                 displayedTime: displayedTime(for: playerViewModel),
@@ -216,31 +222,102 @@ struct ImmersivePlayerView: View {
                 },
                 onScrubEditingChanged: { editing in
                     if editing {
+                        cancelControlsAutoHide()
                         scrubbedTime = playerViewModel.currentTime
                         isScrubbing = true
                     } else {
                         let targetTime = scrubbedTime
                         isScrubbing = false
                         playerViewModel.seek(to: targetTime)
+                        scheduleControlsAutoHide()
                     }
                 },
                 onSkipBackward: {
                     playerViewModel.skip(by: -10)
+                    scheduleControlsAutoHide()
                 },
                 onTogglePlayback: {
                     playerViewModel.togglePlayback()
+                    scheduleControlsAutoHide()
                 },
                 onSkipForward: {
                     playerViewModel.skip(by: 10)
+                    scheduleControlsAutoHide()
                 },
                 onClose: {
+                    cancelControlsAutoHide()
                     exitStereoMode(for: playerViewModel, closeVideo: true)
                 }
+            )
+            // Keep the attachment mounted so opacity transitions play cleanly in both directions.
+            .opacity(areControlsVisible ? 1 : 0)
+            .allowsHitTesting(areControlsVisible)
+            .animation(
+                .easeInOut(duration: areControlsVisible ? Self.controlsFadeInDuration : Self.controlsFadeOutDuration),
+                value: areControlsVisible
             )
         }
     }
 
     // MARK: Helpers
+
+    /// Toggles control panel visibility with a fade animation and updates the auto-hide timer.
+    private func toggleControlsVisibility() {
+        if areControlsVisible {
+            hideControls()
+        } else {
+            showControlsAndScheduleAutoHide()
+        }
+    }
+
+    /// Fades in the VR control panel and starts the 5-second auto-hide countdown.
+    private func showControlsAndScheduleAutoHide() {
+        withAnimation(.easeInOut(duration: Self.controlsFadeInDuration)) {
+            areControlsVisible = true
+        }
+        scheduleControlsAutoHide()
+    }
+
+    /// Fades out the VR control panel and cancels any pending auto-hide countdown.
+    private func hideControls() {
+        cancelControlsAutoHide()
+        withAnimation(.easeInOut(duration: Self.controlsFadeOutDuration)) {
+            areControlsVisible = false
+        }
+    }
+
+    /// Restarts the 5-second countdown that fades out the VR control panel.
+    private func scheduleControlsAutoHide() {
+        cancelControlsAutoHide()
+        guard !isScrubbing,
+              stereoErrorMessage == nil,
+              appModel.activePlayerViewModel?.projectionMode.isStereoImmersive == true
+        else {
+            return
+        }
+
+        controlsAutoHideTask = Task {
+            try? await Task.sleep(for: Self.controlsAutoHideDelay)
+            guard !Task.isCancelled else {
+                return
+            }
+
+            await MainActor.run {
+                guard !isScrubbing, stereoErrorMessage == nil else {
+                    return
+                }
+                withAnimation(.easeInOut(duration: Self.controlsFadeOutDuration)) {
+                    areControlsVisible = false
+                }
+            }
+        }
+    }
+
+    /// Cancels any active auto-hide countdown task.
+    private func cancelControlsAutoHide() {
+        controlsAutoHideTask?.cancel()
+        controlsAutoHideTask = nil
+    }
 
     /// Rotates the stereo dome smoothly to follow a one-hand pinch-and-drag gesture.
     private func handleDomeDragChanged(_ value: EntityTargetValue<DragGesture.Value>) {
@@ -378,12 +455,14 @@ struct ImmersivePlayerView: View {
         let isStereo = mode.isStereoImmersive
         environmentRoot.isEnabled = !isStereo
         stereoDomeEntity.isEnabled = isStereo
-        attachments.entity(for: Self.controlsAttachmentID)?.isEnabled = isStereo && areControlsVisible
+        // Keep the attachment entity enabled during stereo playback so fade-out animations stay visible.
+        attachments.entity(for: Self.controlsAttachmentID)?.isEnabled = isStereo
     }
 
     /// Builds the spherical mesh and binds `StereoVideoRenderer` when entering a stereo mode.
     private func configureStereoDomeIfNeeded(for mode: StereoProjectionMode) async {
         guard mode.isStereoImmersive else {
+            cancelControlsAutoHide()
             stereoRenderer.detach()
             stereoDomeEntity.components.remove(CollisionComponent.self)
             stereoDomeEntity.components.remove(InputTargetComponent.self)
