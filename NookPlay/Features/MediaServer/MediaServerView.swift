@@ -9,6 +9,11 @@ import SwiftUI
 
 /// The DLNA media-server discovery screen.
 struct MediaServerView: View {
+    // MARK: Environment
+
+    /// Shared app state used to detect when the user switches to the Server tab.
+    @Environment(AppModel.self) private var appModel
+
     // MARK: State
 
     /// The discovery state and results shown on this screen.
@@ -17,11 +22,6 @@ struct MediaServerView: View {
     // MARK: Initialization
 
     /// Creates the live discovery screen with its own empty view model.
-    ///
-    /// This keeps the production call site simple while ensuring the initialization happens
-    /// on the main actor, which is required by the observable view model.
-    /// Allows previews to inject representative discovery state while the live screen still
-    /// defaults to an empty model that performs discovery only when the user requests it.
     @MainActor
     init() {
         _viewModel = State(initialValue: MediaServerViewModel())
@@ -36,70 +36,11 @@ struct MediaServerView: View {
     // MARK: Body
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                headerSection
-
-                if let errorMessage = viewModel.errorMessage {
-                    Text(errorMessage)
-                        .foregroundStyle(.red)
-                }
-
-                if viewModel.discoveredServers.isEmpty {
-                    emptyStateSection
-                } else {
-                    serverListSection
-                }
+        List {
+            if let errorMessage = viewModel.errorMessage, !viewModel.discoveredServers.isEmpty {
+                Text(errorMessage)
+                    .foregroundStyle(.red)
             }
-            .frame(maxWidth: 760, alignment: .leading)
-            .padding(.horizontal, 24)
-            .padding(.vertical, 20)
-        }
-        .navigationTitle("Media Server")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    // MARK: Sections
-
-    /// The page header and primary scan action.
-    private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Scan your local network for DLNA or UPnP media servers.")
-                .font(.title3)
-                .foregroundStyle(.secondary)
-
-            Button {
-                viewModel.scanForServers()
-            } label: {
-                if viewModel.isScanning {
-                    Label("Scanning…", systemImage: "dot.radiowaves.left.and.right")
-                } else {
-                    Label("Scan for Servers", systemImage: "dot.radiowaves.left.and.right")
-                }
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(viewModel.isScanning)
-        }
-    }
-
-    /// The empty-state content shown before or after a scan with no results.
-    private var emptyStateSection: some View {
-        ContentUnavailableView {
-            Label(
-                viewModel.isScanning ? "Searching for Media Servers" : "No Media Servers Found",
-                systemImage: viewModel.isScanning ? "dot.radiowaves.left.and.right" : "network.slash"
-            )
-        } description: {
-            Text(emptyStateDescription)
-        }
-    }
-
-    /// The list of discovered DLNA servers.
-    private var serverListSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Discovered Servers")
-                .font(.title2)
-                .fontWeight(.medium)
 
             ForEach(viewModel.discoveredServers) { server in
                 NavigationLink {
@@ -109,70 +50,142 @@ struct MediaServerView: View {
                 }
             }
         }
+        .overlay {
+            if viewModel.discoveredServers.isEmpty {
+                emptyStateSection
+            }
+        }
+        .navigationTitle("Media Server")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                scanToolbarButton
+            }
+        }
+        .refreshable {
+            await viewModel.refreshServers()
+        }
+        .task {
+            // Only auto-scan on initial mount when the Server tab is actually active.
+            guard appModel.selectedTab == .mediaServer else {
+                return
+            }
+            viewModel.scanIfNeeded()
+        }
+        .onChange(of: appModel.selectedTab) { oldTab, newTab in
+            // Auto-scan whenever switching back to the Server tab from another tab.
+            if oldTab != .mediaServer, newTab == .mediaServer {
+                viewModel.scanForServers()
+            }
+        }
     }
 
-    /// The empty-state description matching the current scan state.
-    private var emptyStateDescription: String {
-        if viewModel.isScanning {
-            return "NookPlay is sending SSDP discovery requests and waiting for local media-server responses."
-        }
+    // MARK: Sections
 
-        return "Make sure your media server is on the same network, then run another scan."
+    /// The compact toolbar button to manually re-scan or show scan progress.
+    private var scanToolbarButton: some View {
+        Button {
+            viewModel.scanForServers()
+        } label: {
+            if viewModel.isScanning {
+                ProgressView()
+            } else {
+                Label("Scan", systemImage: "arrow.clockwise")
+            }
+        }
+        .disabled(viewModel.isScanning)
+    }
+
+    /// The empty-state content shown while scanning, after a failure, or when no servers are found.
+    @ViewBuilder
+    private var emptyStateSection: some View {
+        if viewModel.isScanning {
+            ContentUnavailableView {
+                ProgressView()
+                    .controlSize(.large)
+            } description: {
+                Text("Scanning…")
+            }
+        } else if let errorMessage = viewModel.errorMessage {
+            ContentUnavailableView {
+                Label("Scan Failed", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(errorMessage)
+            } actions: {
+                scanAgainButton
+            }
+        } else {
+            ContentUnavailableView {
+                Label("No Servers Found", systemImage: "network.slash")
+            } actions: {
+                scanAgainButton
+            }
+        }
+    }
+
+    /// The retry button presented in idle or failed empty states.
+    private var scanAgainButton: some View {
+        Button("Scan Again") {
+            viewModel.scanForServers()
+        }
+        .buttonStyle(.borderedProminent)
     }
 }
 
 // MARK: - MediaServerRow
 
+/// Displays a single discovered DLNA media server row.
 private struct MediaServerRow: View {
     /// The discovered media server to display.
     let server: DLNAMediaServer
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: server.contentDirectory != nil ? "externaldrive.connected.to.line.below" : "network")
-                    .font(.title3)
-                    .foregroundStyle(.tint)
-                    .frame(width: 24)
+        HStack(spacing: 12) {
+            Image(systemName: "externaldrive.connected.to.line.below")
+                .font(.title3)
+                .foregroundStyle(.tint)
+                .frame(width: 24)
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(primaryTitle)
-                        .font(.headline)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(primaryTitle)
+                    .font(.headline)
 
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
         }
-        .padding(16)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The most useful display title available for the server.
     private var primaryTitle: String {
-        // Reuse the model's shared display-name fallback chain so every place that renders a server
-        // title behaves consistently, including provisional devices with sparse metadata.
         server.displayName
     }
 
-    /// Optional supporting metadata shown below the main title.
+    /// Concise supporting metadata shown below the main title.
     private var subtitle: String? {
-        let parts: [String] = [server.manufacturer, server.modelName, server.serverHeader]
-            .compactMap { value in
-                guard let value, !value.isEmpty else {
-                    return nil
-                }
-                return value
-            }
+        var parts: [String] = []
 
-        guard !parts.isEmpty else {
-            return nil
+        for value in [server.manufacturer, server.modelName] {
+            guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !trimmed.isEmpty,
+                  !parts.contains(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame })
+            else {
+                continue
+            }
+            parts.append(trimmed)
         }
 
-        return parts.joined(separator: " • ")
+        if parts.isEmpty, let host = server.location.host, !host.isEmpty {
+            return host
+        }
+
+        return parts.isEmpty ? nil : parts.joined(separator: " • ")
     }
 }
 
@@ -206,4 +219,5 @@ private struct MediaServerRow: View {
             )
         )
     }
+    .environment(AppModel())
 }

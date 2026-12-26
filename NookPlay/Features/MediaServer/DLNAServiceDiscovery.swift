@@ -85,6 +85,61 @@ private nonisolated func searchTargetSpecificityScore(_ value: String) -> Int {
     return 0
 }
 
+/// Scores a device location URL so reachable LAN IPv4 addresses are tried before link-local or loopback ones.
+private nonisolated func locationPriorityScore(_ url: URL) -> Int {
+    guard let host = url.host?.lowercased(), !host.isEmpty else {
+        return 0
+    }
+
+    if host == "localhost" {
+        return 0
+    }
+
+    let octets = host.split(separator: ".").compactMap { UInt8($0) }
+    if octets.count == 4 {
+        let (first, second) = (octets[0], octets[1])
+        if first == 127 { return 0 }
+        if first == 169, second == 254 { return 1 }
+        if first == 10 { return 3 }
+        if first == 172, (16 ... 31).contains(second) { return 3 }
+        if first == 192, second == 168 { return 3 }
+    }
+
+    return 2
+}
+
+/// Deduplicates and orders candidate SSDP location strings by descending reachability priority.
+private nonisolated func mergedLocationStrings(_ lhs: [String], _ rhs: [String]) -> [String] {
+    var seen = Set<String>()
+    var combined: [String] = []
+
+    for raw in lhs + rhs {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, seen.insert(trimmed).inserted else {
+            continue
+        }
+        combined.append(trimmed)
+    }
+
+    return combined.sorted { left, right in
+        let leftScore = URL(string: left).map(locationPriorityScore) ?? 0
+        let rightScore = URL(string: right).map(locationPriorityScore) ?? 0
+        return leftScore > rightScore
+    }
+}
+
+/// Deduplicates and orders candidate device URLs by descending reachability priority.
+private nonisolated func mergedLocations(_ lhs: [URL], _ rhs: [URL]) -> [URL] {
+    var seen = Set<String>()
+    var combined: [URL] = []
+
+    for url in lhs + rhs where seen.insert(url.absoluteString).inserted {
+        combined.append(url)
+    }
+
+    return combined.sorted { locationPriorityScore($0) > locationPriorityScore($1) }
+}
+
 private nonisolated func preferredSearchTarget(_ lhs: String?, _ rhs: String?) -> String? {
     switch (lhs, rhs) {
     case let (left?, right?):
@@ -312,21 +367,23 @@ actor DLNAServiceDiscovery {
         var candidatesByID: [String: DiscoveryCandidate] = [:]
 
         for response in responses {
-            guard let locationString = response.headers["location"],
-                  let location = URL(string: locationString)
-            else {
+            let locations = mergedLocations(
+                [],
+                response.locations.compactMap(URL.init(string:))
+            )
+            guard let primaryLocation = locations.first else {
                 continue
             }
 
             let id = normalizedDeviceIdentity(
                 usn: response.headers["usn"],
-                location: location
+                location: primaryLocation
             )
 
             let candidate = DiscoveryCandidate(
                 id: id,
                 usn: response.headers["usn"],
-                location: location,
+                locations: locations,
                 st: response.headers["st"],
                 nt: response.headers["nt"],
                 serverHeader: response.headers["server"],
@@ -371,17 +428,29 @@ actor DLNAServiceDiscovery {
         var descriptionFetchLogs: [String] = []
         var parsedDescriptionCount = 0
 
-        // Enrich candidates concurrently, but never remove a provisional entry
-        // if fetching/parsing the description fails.
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = 4
+        configuration.timeoutIntervalForResource = 5
+        configuration.waitsForConnectivity = false
+        let session = URLSession(configuration: configuration)
+        defer {
+            session.finishTasksAndInvalidate()
+        }
+
+        // Enrich candidates concurrently, trying each advertised location URL until one succeeds.
         await withTaskGroup(of: DescriptionFetchResult.self) { group in
             for candidate in candidates {
                 group.addTask {
-                    await self.fetchDeviceDescription(from: candidate.location, candidateID: candidate.id)
+                    await self.fetchDeviceDescription(
+                        from: candidate.locations,
+                        candidateID: candidate.id,
+                        session: session
+                    )
                 }
             }
 
             for await result in group {
-                descriptionFetchLogs.append(result.logLine)
+                descriptionFetchLogs.append(contentsOf: result.logLines)
 
                 guard let current = serversByID[result.candidateID] else {
                     continue
@@ -398,7 +467,7 @@ actor DLNAServiceDiscovery {
                 serversByID[result.candidateID] = DLNAMediaServer(
                     id: current.id,
                     usn: current.usn,
-                    location: current.location,
+                    location: result.resolvedLocation ?? current.location,
                     searchTarget: description.primarySearchTarget ?? current.searchTarget,
                     serverHeader: current.serverHeader,
                     friendlyName: description.friendlyName ?? current.friendlyName,
@@ -411,12 +480,17 @@ actor DLNAServiceDiscovery {
             }
         }
 
-        let servers = serversByID.values.sorted {
+        let allServers = serversByID.values.sorted {
             $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
         }
 
-        let confirmedMediaServerCount = servers.filter(\.isConfirmedMediaServer).count
-        let provisionalDeviceCount = servers.count - confirmedMediaServerCount
+        // Only return confirmed DLNA media servers that expose a browseable ContentDirectory service.
+        let servers = allServers.filter {
+            $0.isConfirmedMediaServer && $0.contentDirectory != nil
+        }
+
+        let confirmedMediaServerCount = allServers.filter(\.isConfirmedMediaServer).count
+        let provisionalDeviceCount = allServers.count - confirmedMediaServerCount
 
         return DLNAScanResult(
             servers: servers,
@@ -442,30 +516,50 @@ actor DLNAServiceDiscovery {
         )
     }
 
-    private func fetchDeviceDescription(from url: URL, candidateID: String) async -> DescriptionFetchResult {
-        do {
-            let configuration = URLSessionConfiguration.default
-            configuration.timeoutIntervalForRequest = 5
-            configuration.timeoutIntervalForResource = 5
-            configuration.waitsForConnectivity = false
+    /// Tries each candidate location URL in priority order until one yields a valid device description.
+    private func fetchDeviceDescription(
+        from urls: [URL],
+        candidateID: String,
+        session: URLSession
+    ) async -> DescriptionFetchResult {
+        var logs: [String] = []
 
-            let session = URLSession(configuration: configuration)
+        for url in urls {
+            let attempt = await fetchDeviceDescription(from: url, session: session)
+            logs.append(attempt.logLine)
+
+            if let description = attempt.description {
+                return DescriptionFetchResult(
+                    candidateID: candidateID,
+                    resolvedLocation: url,
+                    description: description,
+                    logLines: logs
+                )
+            }
+        }
+
+        return DescriptionFetchResult(
+            candidateID: candidateID,
+            resolvedLocation: nil,
+            description: nil,
+            logLines: logs
+        )
+    }
+
+    /// Fetches and parses a single UPnP device description XML document.
+    private func fetchDeviceDescription(
+        from url: URL,
+        session: URLSession
+    ) async -> (description: DeviceDescription?, logLine: String) {
+        do {
             let (data, response) = try await session.data(from: url)
 
             guard let httpResponse = response as? HTTPURLResponse else {
-                return DescriptionFetchResult(
-                    candidateID: candidateID,
-                    description: nil,
-                    logLine: "DESCRIPTION \(url.absoluteString) -> non-HTTP response"
-                )
+                return (nil, "DESCRIPTION \(url.absoluteString) -> non-HTTP response")
             }
 
             guard (200 ..< 300).contains(httpResponse.statusCode) else {
-                return DescriptionFetchResult(
-                    candidateID: candidateID,
-                    description: nil,
-                    logLine: "DESCRIPTION \(url.absoluteString) -> HTTP \(httpResponse.statusCode)"
-                )
+                return (nil, "DESCRIPTION \(url.absoluteString) -> HTTP \(httpResponse.statusCode)")
             }
 
             let description = await MainActor.run {
@@ -473,24 +567,15 @@ actor DLNAServiceDiscovery {
             }
 
             guard let description else {
-                return DescriptionFetchResult(
-                    candidateID: candidateID,
-                    description: nil,
-                    logLine: "DESCRIPTION \(url.absoluteString) -> XML parse failed"
-                )
+                return (nil, "DESCRIPTION \(url.absoluteString) -> XML parse failed")
             }
 
-            return DescriptionFetchResult(
-                candidateID: candidateID,
-                description: description,
-                logLine: "DESCRIPTION \(url.absoluteString) -> ok, friendlyName=\(description.friendlyName ?? "-"), deviceType=\(description.deviceType ?? "-"), contentDirectory=\(description.contentDirectory?.controlURL.absoluteString ?? "-")"
+            return (
+                description,
+                "DESCRIPTION \(url.absoluteString) -> ok, friendlyName=\(description.friendlyName ?? "-"), deviceType=\(description.deviceType ?? "-"), contentDirectory=\(description.contentDirectory?.controlURL.absoluteString ?? "-")"
             )
         } catch {
-            return DescriptionFetchResult(
-                candidateID: candidateID,
-                description: nil,
-                logLine: "DESCRIPTION \(url.absoluteString) -> request failed: \(error.localizedDescription)"
-            )
+            return (nil, "DESCRIPTION \(url.absoluteString) -> request failed: \(error.localizedDescription)")
         }
     }
 }
@@ -500,11 +585,17 @@ actor DLNAServiceDiscovery {
 private struct DiscoveryCandidate: Sendable {
     let id: String
     let usn: String?
-    let location: URL
+    /// All advertised description URLs for this device, sorted by reachability priority.
+    let locations: [URL]
     let st: String?
     let nt: String?
     let serverHeader: String?
     let responseHeaders: [String: String]
+
+    /// The highest-priority description URL for this device.
+    nonisolated var location: URL {
+        locations[0]
+    }
 
     nonisolated var looksLikeMediaServerFromHeaders: Bool {
         let values = [st, nt, usn, serverHeader]
@@ -522,13 +613,15 @@ private struct DiscoveryCandidate: Sendable {
             mergedHeaders[key] = value
         }
 
+        let sortedLocations = mergedLocations(locations, other.locations)
+        mergedHeaders["location"] = sortedLocations.first?.absoluteString
         mergedHeaders["st"] = preferredSearchTarget(responseHeaders["st"], other.responseHeaders["st"])
         mergedHeaders["nt"] = preferredSearchTarget(responseHeaders["nt"], other.responseHeaders["nt"])
 
         return DiscoveryCandidate(
             id: id,
             usn: usn ?? other.usn,
-            location: location,
+            locations: sortedLocations,
             st: preferredSearchTarget(st, other.st),
             nt: preferredSearchTarget(nt, other.nt),
             serverHeader: serverHeader ?? other.serverHeader,
@@ -539,8 +632,10 @@ private struct DiscoveryCandidate: Sendable {
 
 private struct DescriptionFetchResult: Sendable {
     let candidateID: String
+    /// The location URL that succeeded and produced `description`, when available.
+    let resolvedLocation: URL?
     let description: DeviceDescription?
-    let logLine: String
+    let logLines: [String]
 }
 
 // MARK: - SSDP discovery operation
@@ -962,6 +1057,8 @@ private enum SSDPDiscoveryError: LocalizedError {
 
 private struct SSDPDiscoveryResponse: Sendable {
     let headers: [String: String]
+    /// All unique LOCATION header values observed for this device, sorted by reachability priority.
+    let locations: [String]
 
     nonisolated var sortKey: String {
         headers["usn"] ?? headers["location"] ?? headers["server"] ?? UUID().uuidString
@@ -986,20 +1083,19 @@ private struct SSDPDiscoveryResponse: Sendable {
             mergedHeaders[key] = value
         }
 
+        let sortedLocations = mergedLocationStrings(locations, other.locations)
+        mergedHeaders["location"] = sortedLocations.first
         mergedHeaders["st"] = preferredSearchTarget(headers["st"], other.headers["st"])
         mergedHeaders["nt"] = preferredSearchTarget(headers["nt"], other.headers["nt"])
 
         if mergedHeaders["usn"] == nil {
             mergedHeaders["usn"] = other.headers["usn"]
         }
-        if mergedHeaders["location"] == nil {
-            mergedHeaders["location"] = other.headers["location"]
-        }
         if mergedHeaders["server"] == nil {
             mergedHeaders["server"] = other.headers["server"]
         }
 
-        return SSDPDiscoveryResponse(headers: mergedHeaders)
+        return SSDPDiscoveryResponse(headers: mergedHeaders, locations: sortedLocations)
     }
 }
 
@@ -1036,7 +1132,11 @@ private enum SSDPDiscoveryResponseParser {
             }
         }
 
-        return SSDPDiscoveryResponse(headers: headers)
+        let locations = mergedLocationStrings(
+            headers["location"].map { [$0] } ?? [],
+            []
+        )
+        return SSDPDiscoveryResponse(headers: headers, locations: locations)
     }
 }
 
