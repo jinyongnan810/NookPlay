@@ -43,6 +43,10 @@ final class AppModel {
     static let playerImmersiveSpaceID = "player-immersive-space"
     /// The scene identifier for website-provided immersive environments.
     static let webImmersiveSpaceID = "web-immersive-space"
+    /// `UserDefaults` key persisting the flat-video theater seating distance.
+    private static let theaterSeatPositionKey = "theaterSeatPosition"
+    /// `UserDefaults` key persisting the flat-video theater seating elevation.
+    private static let theaterSeatHeightKey = "theaterSeatHeight"
 
     // MARK: Observable State
 
@@ -66,6 +70,19 @@ final class AppModel {
     private var suppressNextWebBackPush = false
     /// Persisted recent web browse history (capped at 5 entries).
     let webHistoryStore = WebHistoryStore()
+    /// Selected horizontal seating distance for flat videos in the custom environment.
+    var theaterSeatPosition: TheaterSeatPosition {
+        didSet {
+            userDefaults.set(theaterSeatPosition.rawValue, forKey: Self.theaterSeatPositionKey)
+        }
+    }
+
+    /// Selected vertical seating height for flat videos in the custom environment.
+    var theaterSeatHeight: TheaterSeatHeight {
+        didSet {
+            userDefaults.set(theaterSeatHeight.rawValue, forKey: Self.theaterSeatHeightKey)
+        }
+    }
 
     /// The current shared playback session, if one is active.
     var activePlayerViewModel: PlayerViewModel?
@@ -86,12 +103,30 @@ final class AppModel {
 
     // MARK: Private State
 
+    /// Backing defaults store used to persist user preferences across launches.
+    @ObservationIgnored
+    private let userDefaults: UserDefaults
     /// The web view that owns the currently presented immersive environment.
     @ObservationIgnored
     private weak var activeWebImmersiveWebView: WKWebView?
     /// Tracks dismissals initiated by WebKit so `onDisappear` does not echo a duplicate dismiss.
     @ObservationIgnored
     private var isDismissingWebImmersiveFromWeb = false
+
+    // MARK: Initialization
+
+    /// Creates shared app state and restores persisted theater seat preferences.
+    ///
+    /// - Parameter userDefaults: The defaults store used for preference persistence.
+    init(userDefaults: UserDefaults = .standard) {
+        self.userDefaults = userDefaults
+        theaterSeatPosition = userDefaults
+            .string(forKey: Self.theaterSeatPositionKey)
+            .flatMap(TheaterSeatPosition.init(rawValue:)) ?? .middle
+        theaterSeatHeight = userDefaults
+            .string(forKey: Self.theaterSeatHeightKey)
+            .flatMap(TheaterSeatHeight.init(rawValue:)) ?? .ground
+    }
 
     // MARK: Navigation
 

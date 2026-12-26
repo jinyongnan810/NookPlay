@@ -99,6 +99,8 @@ struct PlayerView: View {
                 SystemVideoPlayer(
                     player: viewModel.player,
                     videoGravity: .resizeAspect,
+                    appModel: appModel,
+                    showsSeatControls: appModel.isImmersiveSpacePresented && viewModel.projectionMode == .flat2D,
                     onWillEndFullScreenPresentation: closePlayer
                 )
                 .ignoresSafeArea()
