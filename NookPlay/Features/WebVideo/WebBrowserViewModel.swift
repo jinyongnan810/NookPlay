@@ -65,6 +65,9 @@ final class WebBrowserViewModel {
     /// KVO observation catching SPA (`pushState` / `replaceState`) URL changes that skip navigation delegates.
     @ObservationIgnored
     private var urlObservation: NSKeyValueObservation?
+    /// KVO observation updating browse history when the webpage title resolves asynchronously.
+    @ObservationIgnored
+    private var titleObservation: NSKeyValueObservation?
     /// Called when the browser resolves a media URL that can be handed to the native player.
     @ObservationIgnored
     var onNativePlaybackRequested: NativePlaybackRequestHandler?
@@ -77,6 +80,9 @@ final class WebBrowserViewModel {
     /// Called whenever the web view navigates to a new URL so app state can restore it after VR.
     @ObservationIgnored
     var onURLChanged: (@MainActor (URL) -> Void)?
+    /// Called whenever the page URL or title changes so browse history stays up to date.
+    @ObservationIgnored
+    var onPageMetadataChanged: (@MainActor (URL, String) -> Void)?
 
     /// Exposes the currently attached web view for lifecycle ownership checks.
     var attachedWebView: WKWebView? {
@@ -108,6 +114,11 @@ final class WebBrowserViewModel {
                     self?.syncState(from: webView)
                 }
             }
+            titleObservation = webView.observe(\.title, options: [.new]) { [weak self] webView, _ in
+                Task { @MainActor [weak self, webView] in
+                    self?.syncState(from: webView)
+                }
+            }
         }
 
         syncState(from: webView)
@@ -131,12 +142,23 @@ final class WebBrowserViewModel {
     ///
     /// - Parameter webView: The web view to read from.
     func syncState(from webView: WKWebView) {
+        let didURLChange: Bool
         if let url = webView.url, url != currentURL {
             currentURL = url
             onURLChanged?(url)
+            didURLChange = true
+        } else {
+            didURLChange = false
         }
-        pageTitle = webView.title ?? pageTitle
+
+        let nextTitle = webView.title ?? pageTitle
+        let didTitleChange = nextTitle != pageTitle
+        pageTitle = nextTitle
         isLoading = webView.isLoading
+
+        if didURLChange || didTitleChange, let resolvedURL = webView.url ?? currentURL {
+            onPageMetadataChanged?(resolvedURL, pageTitle)
+        }
     }
 
     /// Updates the error message for a failed navigation.

@@ -57,6 +57,8 @@ final class AppModel {
     /// The most recently visited URL inside the Web tab so reopening restores the exact page.
     @ObservationIgnored
     var lastVisitedWebURL: URL?
+    /// Persisted recent web browse history (capped at 5 entries).
+    let webHistoryStore = WebHistoryStore()
 
     /// The current shared playback session, if one is active.
     var activePlayerViewModel: PlayerViewModel?
@@ -97,7 +99,17 @@ final class AppModel {
     func openWebDestination(_ url: URL) {
         selectedTab = .web
         lastVisitedWebURL = url
+        webHistoryStore.record(url: url, title: nil)
         webNavigationPath = [WebDestination(url: url)]
+    }
+
+    /// Records a visited webpage URL and title into recent browse history.
+    ///
+    /// - Parameters:
+    ///   - url: The visited webpage URL.
+    ///   - title: The observed webpage title.
+    func recordWebHistory(url: URL, title: String?) {
+        webHistoryStore.record(url: url, title: title)
     }
 
     // MARK: Native Playback

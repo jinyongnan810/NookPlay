@@ -80,6 +80,9 @@ struct WebBrowserView: View {
             viewModel.onURLChanged = { url in
                 appModel.lastVisitedWebURL = url
             }
+            viewModel.onPageMetadataChanged = { url, title in
+                appModel.recordWebHistory(url: url, title: title)
+            }
             if let currentURL = viewModel.currentURL {
                 appModel.lastVisitedWebURL = currentURL
             }
