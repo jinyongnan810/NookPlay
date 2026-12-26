@@ -48,6 +48,8 @@ final class WebBrowserViewModel {
     private(set) var pageTitle = ""
     /// Indicates whether the current page is loading.
     private(set) var isLoading = false
+    /// Indicates whether the attached web view can navigate back to a previous URL.
+    private(set) var canGoBack = false
     /// A user-facing load error, if one occurs.
     private(set) var errorMessage: String?
     /// The latest stream URL detected on the page, enabling one-tap VR playback without entering web fullscreen.
@@ -68,6 +70,9 @@ final class WebBrowserViewModel {
     /// KVO observation updating browse history when the webpage title resolves asynchronously.
     @ObservationIgnored
     private var titleObservation: NSKeyValueObservation?
+    /// KVO observation tracking whether the web view can navigate backward.
+    @ObservationIgnored
+    private var canGoBackObservation: NSKeyValueObservation?
     /// Called when the browser resolves a media URL that can be handed to the native player.
     @ObservationIgnored
     var onNativePlaybackRequested: NativePlaybackRequestHandler?
@@ -119,6 +124,11 @@ final class WebBrowserViewModel {
                     self?.syncState(from: webView)
                 }
             }
+            canGoBackObservation = webView.observe(\.canGoBack, options: [.new]) { [weak self] webView, _ in
+                Task { @MainActor [weak self, webView] in
+                    self?.syncState(from: webView)
+                }
+            }
         }
 
         syncState(from: webView)
@@ -136,6 +146,18 @@ final class WebBrowserViewModel {
         errorMessage = nil
         detectedMediaSource = nil
         webView?.load(URLRequest(url: url))
+    }
+
+    /// Navigates backward inside the web view history when available.
+    ///
+    /// - Returns: `true` if the web view navigated back, or `false` if already at its first page.
+    func goBack() -> Bool {
+        guard let webView, webView.canGoBack else {
+            return false
+        }
+
+        webView.goBack()
+        return true
     }
 
     /// Updates browser state from the latest web view navigation state.
@@ -162,6 +184,7 @@ final class WebBrowserViewModel {
         let didTitleChange = nextTitle != pageTitle
         pageTitle = nextTitle
         isLoading = webView.isLoading
+        canGoBack = webView.canGoBack
 
         if didURLChange || didTitleChange, let resolvedURL = webView.url ?? currentURL {
             onPageMetadataChanged?(resolvedURL, pageTitle)

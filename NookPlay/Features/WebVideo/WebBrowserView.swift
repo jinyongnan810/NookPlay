@@ -14,6 +14,8 @@ struct WebBrowserView: View {
 
     /// Shared app state used to present the native fullscreen player and immersive spaces.
     @Environment(AppModel.self) private var appModel
+    /// Dismiss action used to return to the Web tab root when there is no previous URL.
+    @Environment(\.dismiss) private var dismiss
     /// System action used to open the website immersive space.
     @Environment(\.openImmersiveSpace) private var openImmersiveSpace
     /// System action used to dismiss any currently open immersive space.
@@ -53,7 +55,17 @@ struct WebBrowserView: View {
         .background(Color.black.opacity(0.04))
         .navigationTitle(viewModel.pageTitle.isEmpty ? "Browser" : viewModel.pageTitle)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    handleBackAction()
+                } label: {
+                    Image(systemName: "chevron.backward")
+                }
+                .accessibilityLabel("Back")
+            }
+
             if let currentURL = viewModel.currentURL {
                 ToolbarItem(placement: .topBarTrailing) {
                     let isPinned = appModel.webHistoryStore.isPinned(url: currentURL)
@@ -91,13 +103,13 @@ struct WebBrowserView: View {
                 await dismissWebImmersiveEnvironment(environment)
             }
             viewModel.onURLChanged = { url in
-                appModel.lastVisitedWebURL = url
+                appModel.recordVisitedWebURL(url)
             }
             viewModel.onPageMetadataChanged = { url, title in
                 appModel.recordWebHistory(url: url, title: title)
             }
             if let currentURL = viewModel.currentURL {
-                appModel.lastVisitedWebURL = currentURL
+                appModel.recordVisitedWebURL(currentURL)
             }
         }
         .onChange(of: appModel.isPlayerPresented) { _, isPresented in
@@ -131,6 +143,20 @@ struct WebBrowserView: View {
     }
 
     // MARK: Helpers
+
+    /// Navigates to the previous webpage when available, otherwise returns to the Web entry screen.
+    private func handleBackAction() {
+        if viewModel.goBack() {
+            return
+        }
+
+        if let previousURL = appModel.popWebBackURL() {
+            viewModel.load(previousURL)
+            return
+        }
+
+        dismiss()
+    }
 
     /// Dismisses any existing immersive space and opens the website immersive space.
     ///

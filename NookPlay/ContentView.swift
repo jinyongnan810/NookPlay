@@ -39,7 +39,7 @@ struct ContentView: View {
                 }
                 .onChange(of: appModel.webNavigationPath) { _, newPath in
                     if newPath.isEmpty {
-                        appModel.lastVisitedWebURL = nil
+                        appModel.resetWebSessionNavigation()
                     }
                 }
                 .tabItem {

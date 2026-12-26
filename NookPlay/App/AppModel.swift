@@ -57,6 +57,12 @@ final class AppModel {
     /// The most recently visited URL inside the Web tab so reopening restores the exact page.
     @ObservationIgnored
     var lastVisitedWebURL: URL?
+    /// Previous URLs visited within the active Web session, preserving back navigation across VR resets.
+    @ObservationIgnored
+    private(set) var webBackStack: [URL] = []
+    /// Prevents a fallback back-navigation load from re-pushing the page being left.
+    @ObservationIgnored
+    private var suppressNextWebBackPush = false
     /// Persisted recent web browse history (capped at 5 entries).
     let webHistoryStore = WebHistoryStore()
 
@@ -99,8 +105,59 @@ final class AppModel {
     func openWebDestination(_ url: URL) {
         selectedTab = .web
         lastVisitedWebURL = url
+        webBackStack.removeAll()
+        suppressNextWebBackPush = false
         webHistoryStore.record(url: url, title: nil)
         webNavigationPath = [WebDestination(url: url)]
+    }
+
+    /// Updates the tracked web URL and maintains the fallback back stack for forward/back transitions.
+    ///
+    /// - Parameter url: The newly active webpage URL.
+    func recordVisitedWebURL(_ url: URL) {
+        let nextKey = WebHistoryStore.canonicalKey(for: url)
+        let previousURL = lastVisitedWebURL
+        lastVisitedWebURL = url
+
+        if suppressNextWebBackPush {
+            suppressNextWebBackPush = false
+            return
+        }
+
+        guard let previousURL,
+              WebHistoryStore.canonicalKey(for: previousURL) != nextKey
+        else {
+            return
+        }
+
+        // If the browser moved back to the previous tracked page, pop it instead of pushing again.
+        if let lastBackURL = webBackStack.last,
+           WebHistoryStore.canonicalKey(for: lastBackURL) == nextKey
+        {
+            webBackStack.removeLast()
+            return
+        }
+
+        webBackStack.append(previousURL)
+    }
+
+    /// Pops the previous URL from the fallback back stack when `WKWebView.canGoBack` is empty.
+    ///
+    /// - Returns: The previous URL to load, or `nil` when already at the root of the session.
+    func popWebBackURL() -> URL? {
+        guard let previousURL = webBackStack.popLast() else {
+            return nil
+        }
+
+        suppressNextWebBackPush = true
+        return previousURL
+    }
+
+    /// Clears tracked web session navigation state when returning to the Web entry screen.
+    func resetWebSessionNavigation() {
+        lastVisitedWebURL = nil
+        webBackStack.removeAll()
+        suppressNextWebBackPush = false
     }
 
     /// Records a visited webpage URL and title into recent browse history.
