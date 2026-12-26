@@ -108,7 +108,7 @@ struct PlayerView: View {
             Button(
                 appModel.isImmersiveSpacePresented && viewModel.projectionMode == .flat2D
                     ? "Close Environment"
-                    : "Void Space",
+                    : "Nook",
                 systemImage: "vision.pro"
             ) {
                 Task {

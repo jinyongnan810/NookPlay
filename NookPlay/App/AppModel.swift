@@ -73,7 +73,7 @@ final class AppModel {
     var isPlayerPresented = false
     /// Whether the immersive playback environment is currently open.
     var isImmersiveSpacePresented = false
-    /// Immersion style for the player space (`.mixed` shows real-life surroundings in VR, `.full` hides them for Void Space).
+    /// Immersion style for the player space (`.mixed` shows real-life surroundings in VR, `.full` hides them for Nook).
     var playerImmersionStyle: ImmersionStyle = .mixed
     /// Whether the primary window is currently open in the scene hierarchy.
     var isMainWindowOpen = false
