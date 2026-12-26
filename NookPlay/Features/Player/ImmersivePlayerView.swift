@@ -95,7 +95,7 @@ struct ImmersivePlayerView: View {
 
             // Step 3: Place floating VR controls comfortably below the forward sightline.
             if let controls = attachments.entity(for: Self.controlsAttachmentID) {
-                controls.position = [0, 0.92, -1.6]
+                controls.position = [0, 0.90, -1.52]
                 controls.transform.rotation = simd_quatf(angle: -.pi / 12, axis: [1, 0, 0])
                 controls.isEnabled = false
                 content.add(controls)
@@ -120,15 +120,24 @@ struct ImmersivePlayerView: View {
             }
         }
         .gesture(
-            SpatialTapGesture()
+            SpatialTapGesture(count: 2)
                 .targetedToEntity(stereoDomeEntity)
-                .onEnded { _ in
+                .exclusively(
+                    before: SpatialTapGesture(count: 1)
+                        .targetedToEntity(stereoDomeEntity)
+                )
+                .onEnded { value in
                     guard appModel.activePlayerViewModel?.projectionMode.isStereoImmersive == true else {
                         return
                     }
 
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        areControlsVisible.toggle()
+                    switch value {
+                    case .first:
+                        resetDomeTransform()
+                    case .second:
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            areControlsVisible.toggle()
+                        }
                     }
                 }
         )
@@ -189,112 +198,49 @@ struct ImmersivePlayerView: View {
 
     // MARK: Subviews
 
-    /// Floating playback and projection controls displayed inside the stereo dome.
+    /// Floating playback control capsule modeled after the visionOS system video player bar.
     @ViewBuilder
     private var stereoControlsBar: some View {
         if let playerViewModel = appModel.activePlayerViewModel,
            playerViewModel.projectionMode.isStereoImmersive,
            areControlsVisible
         {
-            VStack(spacing: 12) {
-                if let stereoErrorMessage {
-                    Text(stereoErrorMessage)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+            StereoControlsBar(
+                displayedTime: displayedTime(for: playerViewModel),
+                duration: playerViewModel.duration,
+                isPlaying: playerViewModel.isPlaying,
+                isScrubbing: isScrubbing,
+                errorMessage: stereoErrorMessage,
+                onScrubChanged: { newValue in
+                    scrubbedTime = newValue
+                },
+                onScrubEditingChanged: { editing in
+                    if editing {
+                        scrubbedTime = playerViewModel.currentTime
+                        isScrubbing = true
+                    } else {
+                        let targetTime = scrubbedTime
+                        isScrubbing = false
+                        playerViewModel.seek(to: targetTime)
+                    }
+                },
+                onSkipBackward: {
+                    playerViewModel.skip(by: -10)
+                },
+                onTogglePlayback: {
+                    playerViewModel.togglePlayback()
+                },
+                onSkipForward: {
+                    playerViewModel.skip(by: 10)
+                },
+                onClose: {
+                    exitStereoMode(for: playerViewModel, closeVideo: true)
                 }
-
-                // Playback scrubber row with elapsed and total timestamps.
-                HStack(spacing: 12) {
-                    Text(Self.formatTimestamp(displayedTime(for: playerViewModel)))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 44, alignment: .trailing)
-
-                    Slider(
-                        value: Binding(
-                            get: {
-                                displayedTime(for: playerViewModel)
-                            },
-                            set: { newValue in
-                                scrubbedTime = newValue
-                            }
-                        ),
-                        in: 0 ... max(playerViewModel.duration, 1),
-                        onEditingChanged: { editing in
-                            if editing {
-                                scrubbedTime = playerViewModel.currentTime
-                                isScrubbing = true
-                            } else {
-                                let targetTime = scrubbedTime
-                                isScrubbing = false
-                                playerViewModel.seek(to: targetTime)
-                            }
-                        }
-                    )
-                    .disabled(playerViewModel.duration <= 0)
-
-                    Text(playerViewModel.duration > 0 ? Self.formatTimestamp(playerViewModel.duration) : "--:--")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 44, alignment: .leading)
-                }
-
-                HStack(spacing: 16) {
-                    Button {
-                        playerViewModel.skip(by: -10)
-                    } label: {
-                        Image(systemName: "gobackward.10")
-                    }
-                    .buttonStyle(.bordered)
-
-                    Button {
-                        playerViewModel.togglePlayback()
-                    } label: {
-                        Image(systemName: playerViewModel.isPlaying ? "pause.fill" : "play.fill")
-                    }
-                    .buttonStyle(.borderedProminent)
-
-                    Button {
-                        playerViewModel.skip(by: 10)
-                    } label: {
-                        Image(systemName: "goforward.10")
-                    }
-                    .buttonStyle(.bordered)
-
-                    Divider()
-                        .frame(height: 24)
-
-                    if hasCustomDomeTransform {
-                        Button("Reset", systemImage: "arrow.counterclockwise") {
-                            resetDomeTransform()
-                        }
-                        .buttonStyle(.bordered)
-                    }
-
-                    Button("Exit VR", systemImage: "rectangle.on.rectangle") {
-                        exitStereoMode(for: playerViewModel, closeVideo: false)
-                    }
-                    .buttonStyle(.bordered)
-
-                    Button("Done", systemImage: "xmark") {
-                        exitStereoMode(for: playerViewModel, closeVideo: true)
-                    }
-                    .buttonStyle(.bordered)
-                }
-            }
-            .frame(minWidth: 460)
-            .padding(.horizontal, 24)
-            .padding(.vertical, 16)
-            .glassBackgroundEffect()
+            )
         }
     }
 
     // MARK: Helpers
-
-    /// Whether the user has rotated or adjusted the distance of the VR dome.
-    private var hasCustomDomeTransform: Bool {
-        abs(domeYaw) > 0.001 || abs(domePitch) > 0.001 || abs(domeDistanceOffset) > 0.001
-    }
 
     /// Rotates the stereo dome smoothly to follow a one-hand pinch-and-drag gesture.
     private func handleDomeDragChanged(_ value: EntityTargetValue<DragGesture.Value>) {
@@ -403,24 +349,6 @@ struct ImmersivePlayerView: View {
         return min(max(rawTime, 0), upperBound)
     }
 
-    /// Formats a playback timestamp in seconds as `m:ss` or `h:mm:ss`.
-    private static func formatTimestamp(_ seconds: Double) -> String {
-        guard seconds.isFinite, seconds >= 0 else {
-            return "0:00"
-        }
-
-        let totalSeconds = Int(seconds.rounded(.down))
-        let hours = totalSeconds / 3600
-        let minutes = (totalSeconds % 3600) / 60
-        let remainingSeconds = totalSeconds % 60
-
-        if hours > 0 {
-            return String(format: "%d:%02d:%02d", hours, minutes, remainingSeconds)
-        }
-
-        return String(format: "%d:%02d", minutes, remainingSeconds)
-    }
-
     /// Exits the stereo dome and restores the primary window, optionally closing the active video.
     private func exitStereoMode(for playerViewModel: PlayerViewModel, closeVideo: Bool) {
         playerViewModel.setProjectionMode(.flat2D)
@@ -496,4 +424,179 @@ struct ImmersivePlayerView: View {
             #endif
         }
     }
+}
+
+/// Reusable floating glass transport bar shown inside the VR dome.
+private struct StereoControlsBar: View {
+    /// Current playback time shown on the scrubber and elapsed label.
+    let displayedTime: Double
+    /// Total duration of the active video in seconds.
+    let duration: Double
+    /// Whether the active video is currently playing.
+    let isPlaying: Bool
+    /// Whether the user is actively dragging the scrubber bar.
+    let isScrubbing: Bool
+    /// Optional error banner displayed above the bar.
+    let errorMessage: String?
+    /// Invoked as the user drags the scrubber slider.
+    let onScrubChanged: (Double) -> Void
+    /// Invoked when scrubbing begins or ends.
+    let onScrubEditingChanged: (Bool) -> Void
+    /// Invoked when tapping skip back 10 seconds.
+    let onSkipBackward: () -> Void
+    /// Invoked when tapping play/pause.
+    let onTogglePlayback: () -> Void
+    /// Invoked when tapping skip forward 10 seconds.
+    let onSkipForward: () -> Void
+    /// Invoked when tapping the close button.
+    let onClose: () -> Void
+
+    /// Formats a playback timestamp in seconds as `m:ss` or `h:mm:ss`.
+    private static func formatTimestamp(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else {
+            return "0:00"
+        }
+
+        let totalSeconds = Int(seconds.rounded(.down))
+        let hours = totalSeconds / 3600
+        let minutes = (totalSeconds % 3600) / 60
+        let remainingSeconds = totalSeconds % 60
+
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, remainingSeconds)
+        }
+
+        return String(format: "%d:%02d", minutes, remainingSeconds)
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .glassBackgroundEffect(in: Capsule())
+            }
+
+            // Reserved space inside the attachment bounds so the hover timestamp pill is never clipped.
+            GeometryReader { geometry in
+                let progress = duration > 0 ? min(max(displayedTime / duration, 0), 1) : 0
+                let pillHalfWidth: CGFloat = 62
+                let clampedCenterX = min(
+                    max(geometry.size.width * progress, pillHalfWidth),
+                    max(geometry.size.width - pillHalfWidth, pillHalfWidth)
+                )
+
+                Text("\(Self.formatTimestamp(displayedTime)) / \(Self.formatTimestamp(duration))")
+                    .font(.callout.monospacedDigit().weight(.semibold))
+                    .fixedSize()
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .glassBackgroundEffect(in: Capsule())
+                    .position(x: clampedCenterX, y: geometry.size.height / 2)
+                    .opacity(isScrubbing && duration > 0 ? 1 : 0)
+            }
+            .frame(height: 44)
+            .padding(.leading, 228)
+            .padding(.trailing, 92)
+            .allowsHitTesting(false)
+
+            // Single floating transport capsule: skip/play controls, scrubber, and close.
+            HStack(spacing: 20) {
+                HStack(spacing: 8) {
+                    Button {
+                        onSkipBackward()
+                    } label: {
+                        Image(systemName: "gobackward.10")
+                            .font(.title2.weight(.medium))
+                            .frame(width: 52, height: 52)
+                    }
+                    .buttonStyle(.borderless)
+                    .buttonBorderShape(.circle)
+                    .accessibilityLabel("Skip back 10 seconds")
+
+                    Button {
+                        onTogglePlayback()
+                    } label: {
+                        Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                            .font(.title.weight(.semibold))
+                            .frame(width: 64, height: 64)
+                    }
+                    .buttonStyle(.borderless)
+                    .buttonBorderShape(.circle)
+                    .background(.white.opacity(0.16), in: Circle())
+                    .accessibilityLabel(isPlaying ? "Pause" : "Play")
+
+                    Button {
+                        onSkipForward()
+                    } label: {
+                        Image(systemName: "goforward.10")
+                            .font(.title2.weight(.medium))
+                            .frame(width: 52, height: 52)
+                    }
+                    .buttonStyle(.borderless)
+                    .buttonBorderShape(.circle)
+                    .accessibilityLabel("Skip forward 10 seconds")
+                }
+
+                Slider(
+                    value: Binding(
+                        get: { displayedTime },
+                        set: onScrubChanged
+                    ),
+                    in: 0 ... max(duration, 1),
+                    onEditingChanged: onScrubEditingChanged
+                )
+                .tint(.white)
+                .disabled(duration <= 0)
+                .frame(maxWidth: .infinity)
+
+                Button {
+                    onClose()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.title3.weight(.semibold))
+                        .frame(width: 48, height: 48)
+                }
+                .buttonStyle(.borderless)
+                .buttonBorderShape(.circle)
+                .background(.white.opacity(0.12), in: Circle())
+                .accessibilityLabel("Close")
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 14)
+            .glassBackgroundEffect(in: Capsule())
+        }
+        .padding(.top, 8)
+        .padding(.bottom, 8)
+        .frame(width: 840)
+        .foregroundStyle(.white)
+    }
+}
+
+#Preview {
+    ZStack {
+        LinearGradient(
+            colors: [.indigo.opacity(0.65), .purple.opacity(0.4), .black.opacity(0.8)],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+        StereoControlsBar(
+            displayedTime: 84,
+            duration: 760,
+            isPlaying: true,
+            isScrubbing: true,
+            errorMessage: nil,
+            onScrubChanged: { _ in },
+            onScrubEditingChanged: { _ in },
+            onSkipBackward: {},
+            onTogglePlayback: {},
+            onSkipForward: {},
+            onClose: {}
+        )
+        .padding(40)
+    }
+    .frame(width: 960, height: 260)
 }
