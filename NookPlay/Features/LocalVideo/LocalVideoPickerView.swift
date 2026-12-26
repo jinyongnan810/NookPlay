@@ -5,6 +5,7 @@
 //  Created by Codex on 2026/03/19.
 //
 
+import AVFoundation
 import CoreTransferable
 import PhotosUI
 import SwiftUI
@@ -54,6 +55,8 @@ struct LocalVideoPickerView: View {
 
     /// The latest user-facing import error, if any.
     @State private var importErrorMessage: String?
+    /// Prepared local video awaiting the user's 2D vs. 180° SBS choice.
+    @State private var pendingPlayback: PendingLocalPlayback?
 
     // MARK: Body
 
@@ -122,6 +125,25 @@ struct LocalVideoPickerView: View {
             importTask = Task {
                 await importPhotoLibraryItem(newItem)
             }
+        }
+        .alert(
+            "Choose Playback Mode",
+            isPresented: isPlaybackModePromptPresented,
+            presenting: pendingPlayback
+        ) { pending in
+            Button("Play in 2D") {
+                startPendingPlayback(pending, in: .flat2D)
+            }
+
+            Button("Play in 180° SBS") {
+                startPendingPlayback(pending, in: .sideBySide180)
+            }
+
+            Button("Cancel", role: .cancel) {
+                pendingPlayback = nil
+            }
+        } message: { _ in
+            Text("Select whether to play this video in standard 2D or immersive 180° side-by-side.")
         }
         .onDisappear {
             cancelImport()
@@ -240,11 +262,10 @@ struct LocalVideoPickerView: View {
                     }
 
                     await MainActor.run {
-                        let viewModel = PlayerViewModel(
+                        pendingPlayback = PendingLocalPlayback(
                             mediaSource: media.asMediaSource,
                             preparedPlayerItem: preparedPlayerItem
                         )
-                        appModel.presentPlayer(viewModel)
                         finishImport()
                     }
                 } catch {
@@ -303,11 +324,10 @@ struct LocalVideoPickerView: View {
                 return
             }
 
-            let viewModel = PlayerViewModel(
+            pendingPlayback = PendingLocalPlayback(
                 mediaSource: media.asMediaSource,
                 preparedPlayerItem: preparedPlayerItem
             )
-            appModel.presentPlayer(viewModel)
             finishImport()
         } catch {
             guard !isImportCancelled(error) else {
@@ -341,6 +361,30 @@ struct LocalVideoPickerView: View {
                 trackImportProgress(progress)
             }
         }
+    }
+
+    /// Binding that shows the playback mode prompt while a prepared local video is waiting.
+    private var isPlaybackModePromptPresented: Binding<Bool> {
+        Binding(
+            get: { pendingPlayback != nil },
+            set: { isPresented in
+                if !isPresented {
+                    pendingPlayback = nil
+                }
+            }
+        )
+    }
+
+    /// Launches the pending local video in the selected projection mode.
+    @MainActor
+    private func startPendingPlayback(_ pending: PendingLocalPlayback, in mode: StereoProjectionMode) {
+        pendingPlayback = nil
+        let viewModel = PlayerViewModel(
+            mediaSource: pending.mediaSource,
+            preparedPlayerItem: pending.preparedPlayerItem
+        )
+        viewModel.setProjectionMode(mode)
+        appModel.presentPlayer(viewModel)
     }
 
     /// Starts a new import session and resets transient import UI state.
@@ -442,6 +486,14 @@ struct LocalVideoPickerView: View {
             )
         }
     }
+}
+
+/// A prepared local video waiting for the user to choose 2D or 180° SBS playback.
+private struct PendingLocalPlayback {
+    /// The playable source retaining any file access or temporary file cleanup token.
+    let mediaSource: AnyPlayableMediaSource
+    /// The pre-configured player item ready to hand to `PlayerViewModel`.
+    let preparedPlayerItem: AVPlayerItem
 }
 
 /// The import mode used for videos selected from the user's photo library.
