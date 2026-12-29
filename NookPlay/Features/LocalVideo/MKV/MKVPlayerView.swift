@@ -90,24 +90,13 @@ struct MKVPlayerView: View {
                     )
                     : nil
 
-                let audioInfoTab: PlayerInfoTab? = viewModel.audioTracks.count > 1
-                    ? PlayerInfoTab(
-                        title: "Audio",
-                        preferredSize: CGSize(
-                            width: 440,
-                            height: min(360, max(140, CGFloat(viewModel.audioTracks.count) * 62 + 32))
-                        ),
-                        content: AnyView(MKVAudioTracksInfoView(viewModel: viewModel))
-                    )
-                    : nil
-
                 SystemVideoPlayer(
                     player: nativePlayer,
                     videoGravity: .resizeAspect,
                     appModel: appModel,
                     showsSeatControls: appModel.isImmersiveSpacePresented && viewModel.projectionMode == .flat2D,
                     overlayContent: bitmapOverlay,
-                    extraInfoTab: audioInfoTab,
+                    extraInfoTabs: nativeInfoTabs,
                     onWillEndFullScreenPresentation: closePlayer
                 )
                 .ignoresSafeArea()
@@ -389,6 +378,45 @@ struct MKVPlayerView: View {
             .accessibilityLabel("Audio tracks")
         }
 
+        if !viewModel.discTitles.isEmpty || !viewModel.discChapters.isEmpty {
+            Menu {
+                if !viewModel.discTitles.isEmpty {
+                    Section("Titles") {
+                        ForEach(viewModel.discTitles) { title in
+                            Button {
+                                viewModel.selectDiscTitle(id: title.id)
+                            } label: {
+                                let label = "\(title.name) (\(Self.formatTimestamp(title.durationSeconds)))"
+                                if viewModel.selectedDiscTitle?.id == title.id {
+                                    Label(label, systemImage: "checkmark")
+                                } else {
+                                    Text(label)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if !viewModel.discChapters.isEmpty {
+                    Section("Chapters") {
+                        ForEach(viewModel.discChapters) { chapter in
+                            Button {
+                                viewModel.selectDiscChapter(id: chapter.id)
+                            } label: {
+                                Text("\(Self.formatTimestamp(chapter.startSeconds))  \(chapter.name)")
+                            }
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: "opticaldisc")
+                    .frame(width: 40, height: 40)
+            }
+            .buttonStyle(.borderless)
+            .glassBackgroundEffect(in: Circle())
+            .accessibilityLabel("Disc titles and chapters")
+        }
+
         if !viewModel.subtitleTracks.isEmpty {
             Menu {
                 Button {
@@ -499,6 +527,36 @@ struct MKVPlayerView: View {
     }
 
     // MARK: Actions & Helpers
+
+    /// Custom info tabs mounted inside `AVPlayerViewController.customInfoViewControllers`.
+    private var nativeInfoTabs: [PlayerInfoTab] {
+        var tabs: [PlayerInfoTab] = []
+
+        if viewModel.audioTracks.count > 1 {
+            let height = min(360, max(140, CGFloat(viewModel.audioTracks.count) * 62 + 32))
+            tabs.append(
+                PlayerInfoTab(
+                    title: "Audio",
+                    preferredSize: CGSize(width: 440, height: height),
+                    content: AnyView(MKVAudioTracksInfoView(viewModel: viewModel))
+                )
+            )
+        }
+
+        if !viewModel.discTitles.isEmpty || !viewModel.discChapters.isEmpty {
+            let rowCount = viewModel.discTitles.count + viewModel.discChapters.count
+            let height = min(440, max(200, CGFloat(rowCount) * 54 + 80))
+            tabs.append(
+                PlayerInfoTab(
+                    title: "Disc",
+                    preferredSize: CGSize(width: 440, height: height),
+                    content: AnyView(MKVDiscInfoView(viewModel: viewModel))
+                )
+            )
+        }
+
+        return tabs
+    }
 
     /// Returns the scrubber position while dragging, otherwise the active playback timestamp.
     private var displayedTime: Double {

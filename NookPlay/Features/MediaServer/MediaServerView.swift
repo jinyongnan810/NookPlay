@@ -18,6 +18,8 @@ struct MediaServerView: View {
 
     /// The discovery state and results shown on this screen.
     @State private var viewModel: MediaServerViewModel
+    /// Discovers Mac disc companion servers advertising `_nookplay-disc._tcp`.
+    @State private var discViewModel = DiscServerViewModel()
     /// Controls presentation of the direct HTTP stream URL sheet.
     @State private var isDirectURLSheetPresented = false
     /// Deferred stream source presented after the URL sheet finishes dismissing.
@@ -41,21 +43,29 @@ struct MediaServerView: View {
 
     var body: some View {
         List {
+            DiscServerSectionView(viewModel: discViewModel) { discSource in
+                appModel.presentMKVPlayer(for: discSource)
+            }
+
             if let errorMessage = viewModel.errorMessage, !viewModel.discoveredServers.isEmpty {
                 Text(errorMessage)
                     .foregroundStyle(.red)
             }
 
-            ForEach(viewModel.discoveredServers) { server in
-                NavigationLink {
-                    MediaServerBrowserView(server: server)
-                } label: {
-                    MediaServerRow(server: server)
+            if !viewModel.discoveredServers.isEmpty {
+                Section(discViewModel.endpoints.isEmpty ? "" : "Media Servers") {
+                    ForEach(viewModel.discoveredServers) { server in
+                        NavigationLink {
+                            MediaServerBrowserView(server: server)
+                        } label: {
+                            MediaServerRow(server: server)
+                        }
+                    }
                 }
             }
         }
         .overlay {
-            if viewModel.discoveredServers.isEmpty {
+            if viewModel.discoveredServers.isEmpty, discViewModel.endpoints.isEmpty {
                 emptyStateSection
             }
         }
@@ -70,11 +80,19 @@ struct MediaServerView: View {
             }
         }
         .sheet(isPresented: $isDirectURLSheetPresented, onDismiss: presentPendingDirectSource) {
-            DirectStreamURLSheet { source in
-                pendingDirectSource = source
-            }
+            DirectStreamURLSheet(
+                onPlay: { source in
+                    pendingDirectSource = source
+                },
+                onAddDiscServer: { baseURL in
+                    Task {
+                        await discViewModel.setManualServer(baseURL: baseURL)
+                    }
+                }
+            )
         }
         .refreshable {
+            discViewModel.refresh()
             await viewModel.refreshServers()
         }
         .task {
@@ -82,12 +100,21 @@ struct MediaServerView: View {
             guard appModel.selectedTab == .mediaServer else {
                 return
             }
+            discViewModel.startIfNeeded()
             viewModel.scanIfNeeded()
         }
         .onChange(of: appModel.selectedTab) { oldTab, newTab in
             // Auto-scan whenever switching back to the Server tab from another tab.
             if oldTab != .mediaServer, newTab == .mediaServer {
+                discViewModel.refresh()
                 viewModel.scanForServers()
+            }
+        }
+        .onChange(of: discViewModel.discovery.discoveredServers) { _, newServers in
+            for server in newServers where discViewModel.manifests[server.id] == nil && !discViewModel.loadingIDs.contains(server.id) {
+                Task {
+                    await discViewModel.refreshManifest(for: server)
+                }
             }
         }
     }
@@ -115,6 +142,7 @@ struct MediaServerView: View {
     /// The compact toolbar button to manually re-scan or show scan progress.
     private var scanToolbarButton: some View {
         Button {
+            discViewModel.refresh()
             viewModel.scanForServers()
         } label: {
             if viewModel.isScanning {
@@ -244,6 +272,8 @@ private struct DirectStreamURLSheet: View {
 
     /// Invoked with the constructed media source when the user starts playback.
     let onPlay: (AnyPlayableMediaSource) -> Void
+    /// Invoked when the user saves the URL as a manual Mac disc companion server.
+    let onAddDiscServer: (URL) -> Void
 
     // MARK: Body
 
@@ -252,7 +282,7 @@ private struct DirectStreamURLSheet: View {
             Form {
                 Section {
                     HStack(spacing: 8) {
-                        TextField("http://192.168.1.10:51000/stream/title0.ts", text: $urlString)
+                        TextField("http://192.168.11.4:8080/stream/00668.m2ts", text: $urlString)
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -278,15 +308,25 @@ private struct DirectStreamURLSheet: View {
                             .foregroundStyle(.red)
                     }
                 } header: {
-                    Text("Stream URL")
+                    Text("Stream or Disc Server URL")
                 } footer: {
-                    Text("Enter an HTTP or HTTPS URL served by your Mac (for example, a live decrypted disc stream, .mkv, or .iso).")
+                    Text("Enter a direct stream URL (.m2ts, .mkv, .iso) or a Mac disc server address like http://192.168.11.4:8080.")
                 }
 
                 Section {
                     Toggle("Live stream", isOn: $isLiveStream)
                 } footer: {
-                    Text("Keep enabled for live decrypted streams (disables seeking and resume saving). Turn off for seekable .mkv or .iso URLs.")
+                    Text("Keep enabled for non-seekable live streams. Turn off for seekable HTTP Range URLs.")
+                }
+
+                Section {
+                    Button {
+                        addDiscServer()
+                    } label: {
+                        Label("Save as Disc Server", systemImage: "opticaldiscdrive")
+                    }
+                } footer: {
+                    Text("Use this if Bonjour doesn't find your Mac automatically (queries /v1/disc for full titles, chapters, and seeking).")
                 }
             }
             .navigationTitle("Open Stream URL")
@@ -306,6 +346,23 @@ private struct DirectStreamURLSheet: View {
     }
 
     // MARK: Validation & Launch
+
+    /// Validates and saves the entered host as a manual Mac disc companion server.
+    private func addDiscServer() {
+        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host,
+              !host.isEmpty
+        else {
+            validationError = "Please enter a valid http:// or https:// URL."
+            return
+        }
+        validationError = nil
+        dismiss()
+        onAddDiscServer(url)
+    }
 
     /// Validates the entered URL, builds an `AnyPlayableMediaSource`, and starts playback.
     private func submit() {

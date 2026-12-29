@@ -515,6 +515,49 @@ struct ImmersivePlayerView: View {
                         .accessibilityLabel("Audio tracks")
                     }
 
+                    if !mkvViewModel.discTitles.isEmpty || !mkvViewModel.discChapters.isEmpty {
+                        Menu {
+                            if !mkvViewModel.discTitles.isEmpty {
+                                Section("Titles") {
+                                    ForEach(mkvViewModel.discTitles) { title in
+                                        Button {
+                                            mkvViewModel.selectDiscTitle(id: title.id)
+                                            scheduleControlsAutoHide()
+                                        } label: {
+                                            let label = "\(title.name) (\(MKVDiscInfoView.formatTimestamp(title.durationSeconds)))"
+                                            if mkvViewModel.selectedDiscTitle?.id == title.id {
+                                                Label(label, systemImage: "checkmark")
+                                            } else {
+                                                Text(label)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if !mkvViewModel.discChapters.isEmpty {
+                                Section("Chapters") {
+                                    ForEach(mkvViewModel.discChapters) { chapter in
+                                        Button {
+                                            mkvViewModel.selectDiscChapter(id: chapter.id)
+                                            scheduleControlsAutoHide()
+                                        } label: {
+                                            Text("\(MKVDiscInfoView.formatTimestamp(chapter.startSeconds))  \(chapter.name)")
+                                        }
+                                    }
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "opticaldisc")
+                                .font(.title3.weight(.medium))
+                                .frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(.borderless)
+                        .buttonBorderShape(.circle)
+                        .background(.white.opacity(0.10), in: Circle())
+                        .accessibilityLabel("Disc titles and chapters")
+                    }
+
                     if !mkvViewModel.subtitleTracks.isEmpty {
                         Menu {
                             Button {

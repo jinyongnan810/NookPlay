@@ -71,6 +71,12 @@ final class MKVPlayerViewModel: Identifiable {
     private(set) var subtitleCues: [SubtitleCue] = []
     /// Raw source-axis playback timestamp used to match `SubtitleCue` start/end intervals.
     private(set) var sourceTime: Double = 0
+    /// Disc titles discovered when playing a DVD/Blu-ray ISO or remote virtual disc folder.
+    private(set) var discTitles: [TitleInfo] = []
+    /// Currently selected disc title, if playing a disc source.
+    private(set) var selectedDiscTitle: TitleInfo?
+    /// Disc chapters belonging to the currently selected title.
+    private(set) var discChapters: [ChapterInfo] = []
     /// Active flat 2D or stereoscopic 180° SBS projection mode.
     var projectionMode: StereoProjectionMode = .flat2D
 
@@ -425,12 +431,29 @@ final class MKVPlayerViewModel: Identifiable {
                 )
             #endif
 
-            try await engine.load(
-                url: mediaSource.streamURL,
-                startPosition: resumeSeconds,
-                options: options,
-                audioSourceStreamIndex: savedPreference?.audioTrackID.map(Int32.init)
-            )
+            if let descriptor = mediaSource.discDescriptor {
+                let readerFiles = descriptor.files.map {
+                    HTTPDiscDirectoryReader.File(path: $0.path, size: $0.size, url: $0.url)
+                }
+                let directoryReader = HTTPDiscDirectoryReader(
+                    files: readerFiles,
+                    preferredPlaylist: nil,
+                    httpHeaders: mediaSource.requestHeaders ?? [:]
+                )
+                try await engine.load(
+                    source: .custom(directoryReader),
+                    startPosition: resumeSeconds,
+                    options: options,
+                    audioSourceStreamIndex: savedPreference?.audioTrackID.map(Int32.init)
+                )
+            } else {
+                try await engine.load(
+                    url: mediaSource.streamURL,
+                    startPosition: resumeSeconds,
+                    options: options,
+                    audioSourceStreamIndex: savedPreference?.audioTrackID.map(Int32.init)
+                )
+            }
 
             // Step 5: Finalize default subtitle activation (including untagged tracks & native rendering).
             applyInitialSubtitleSelectionIfNeeded(on: engine, wantsSubtitlesOn: wantsSubtitlesOn)
@@ -626,6 +649,16 @@ final class MKVPlayerViewModel: Identifiable {
         }
     }
 
+    /// Switches the active DVD/Blu-ray disc title by its 0-based ordinal ID.
+    func selectDiscTitle(id: Int) {
+        engine?.selectTitle(id: id)
+    }
+
+    /// Seeks playback to the specified disc chapter on the active title.
+    func selectDiscChapter(id: Int) {
+        engine?.selectChapter(id: id)
+    }
+
     /// Switches the active subtitle track, persisting both per-video choice and global default.
     func selectSubtitleTrack(index: Int?) {
         guard let engine else {
@@ -742,6 +775,24 @@ final class MKVPlayerViewModel: Identifiable {
                 {
                     activateSubtitle(trackID: activeID, on: engine)
                 }
+            }
+            .store(in: &cancellables)
+
+        engine.$discTitles
+            .sink { [weak self] titles in
+                self?.discTitles = titles
+            }
+            .store(in: &cancellables)
+
+        engine.$selectedDiscTitle
+            .sink { [weak self] title in
+                self?.selectedDiscTitle = title
+            }
+            .store(in: &cancellables)
+
+        engine.$discChapters
+            .sink { [weak self] chapters in
+                self?.discChapters = chapters
             }
             .store(in: &cancellables)
 
