@@ -53,6 +53,14 @@ struct ContentView: View {
                 Label("Server", systemImage: "cloud")
             }
             .tag(AppTab.mediaServer)
+
+            NavigationStack {
+                AboutView()
+            }
+            .tabItem {
+                Label("About", systemImage: "info.circle")
+            }
+            .tag(AppTab.about)
         }
         .tabViewStyle(.sidebarAdaptable)
         .onAppear {

@@ -18,6 +18,8 @@ enum AppTab: Hashable {
     case web
     /// Local network DLNA/UPnP media servers.
     case mediaServer
+    /// App metadata, NookPlay license, and bundled open-source notices.
+    case about
 }
 
 /// A navigation payload for an opened web browser destination.
