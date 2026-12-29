@@ -105,25 +105,148 @@ final class MKVPlayerViewModel: Identifiable {
         bitmapSubtitleCodecs.contains(track.codec.lowercased())
     }
 
-    /// Formats a user-facing track label from metadata, language, and codec name.
-    static func trackLabel(_ track: TrackInfo) -> String {
-        var parts: [String] = []
-        if !track.name.isEmpty {
-            parts.append(track.name)
-        } else if let language = track.language, !language.isEmpty {
-            parts.append(language.uppercased())
+    /// Returns a localized display name for an ISO language code, ignoring empty or `"und"` values.
+    static func displayLanguage(for rawLanguage: String?) -> String? {
+        guard let trimmed = rawLanguage?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty,
+              trimmed.lowercased() != "und"
+        else {
+            return nil
         }
-        if parts.isEmpty {
+        return Locale.current.localizedString(forLanguageCode: trimmed) ?? trimmed.uppercased()
+    }
+
+    /// Formats a user-facing track label combining language, track title, and format info.
+    static func trackLabel(_ track: TrackInfo) -> String {
+        let languageName = displayLanguage(for: track.language)
+        let title = track.name.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if track.channels > 0 {
+            let detail = audioTrackFormatDetail(track)
+            let heading = combinedTrackHeading(language: languageName, rawLanguage: track.language, title: title)
+            return heading.map { "\($0) — \(detail)" } ?? detail
+        }
+
+        var parts: [String] = []
+        if let heading = combinedTrackHeading(language: languageName, rawLanguage: track.language, title: title) {
+            parts.append(heading)
+        } else {
             parts.append(track.codec.uppercased())
-        } else if let language = track.language, !language.isEmpty, !track.name.isEmpty,
-                  !track.name.localizedCaseInsensitiveContains(language)
-        {
-            parts.append("(\(language.uppercased()))")
         }
         if track.isForced {
             parts.append("Forced")
         }
         return parts.joined(separator: " ")
+    }
+
+    /// Combines localized language and track title when both are present without duplicating either.
+    private static func combinedTrackHeading(
+        language: String?,
+        rawLanguage: String?,
+        title: String
+    ) -> String? {
+        let hasLanguage = language != nil
+        let hasTitle = !title.isEmpty
+
+        if let language, hasTitle {
+            let alreadyIncludesLanguage = title.localizedCaseInsensitiveContains(language)
+                || (rawLanguage.map { title.localizedCaseInsensitiveContains($0) } ?? false)
+            return alreadyIncludesLanguage ? title : "\(language) · \(title)"
+        }
+        if hasTitle {
+            return title
+        }
+        if hasLanguage {
+            return language
+        }
+        return nil
+    }
+
+    /// Returns a readable title combining language and track title without fabricating a wrong language.
+    static func audioTrackTitle(_ track: TrackInfo, fallbackIndex: Int) -> String {
+        let languageName = displayLanguage(for: track.language)
+        let title = track.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return combinedTrackHeading(
+            language: languageName,
+            rawLanguage: track.language,
+            title: title
+        ) ?? "Track \(fallbackIndex)"
+    }
+
+    /// Formats the codec and channel layout description (e.g. `"TrueHD Atmos 7.1"`, `"AC-3 5.1"`).
+    static func audioTrackFormatDetail(_ track: TrackInfo) -> String {
+        var parts = [formattedAudioCodec(track)]
+        if let channels = channelLayoutLabel(track.channels) {
+            parts.append(channels)
+        }
+        if track.isCommentary {
+            parts.append("Commentary")
+        } else if track.isVisualImpaired {
+            parts.append("Audio Description")
+        }
+        return parts.joined(separator: " ")
+    }
+
+    /// Short highlight badge shown on audio track rows (e.g. `"Atmos"`, `"DTS:X"`, `"7.1"`).
+    static func audioTrackBadge(_ track: TrackInfo) -> String? {
+        if track.isAtmos {
+            return "Atmos"
+        }
+        if track.isDTSX {
+            return "DTS:X"
+        }
+        return channelLayoutLabel(track.channels)
+    }
+
+    /// Maps libavcodec audio codec identifiers to human-readable format names.
+    static func formattedAudioCodec(_ track: TrackInfo) -> String {
+        let codec = track.codec.lowercased()
+        switch codec {
+        case "truehd":
+            return track.isAtmos ? "TrueHD Atmos" : "TrueHD"
+        case "eac3":
+            return track.isAtmos ? "E-AC-3 Atmos" : "E-AC-3"
+        case "ac3":
+            return "AC-3"
+        case "dts", "dca":
+            return track.isDTSX ? "DTS:X" : "DTS"
+        case "flac":
+            return "FLAC"
+        case "alac":
+            return "ALAC"
+        case "aac":
+            return "AAC"
+        case "opus":
+            return "Opus"
+        case "mp3":
+            return "MP3"
+        case "vorbis":
+            return "Vorbis"
+        case "pcm_s24le", "pcm_s24be":
+            return "PCM 24-bit"
+        case "pcm_s16le", "pcm_s16be":
+            return "PCM 16-bit"
+        case "pcm_s32le", "pcm_s32be", "pcm_f32le", "pcm_f32be":
+            return "PCM 32-bit"
+        default:
+            if codec.hasPrefix("pcm_") {
+                return "PCM"
+            }
+            return track.codec.uppercased()
+        }
+    }
+
+    /// Converts an audio channel count into a standard layout string (`2.0`, `5.1`, `7.1`, etc.).
+    static func channelLayoutLabel(_ channels: Int) -> String? {
+        switch channels {
+        case 1: "1.0"
+        case 2: "2.0"
+        case 3: "2.1"
+        case 6: "5.1"
+        case 8: "7.1"
+        case 1 ... Int.max: "\(channels)ch"
+        default: nil
+        }
     }
 
     /// Bitmap subtitle tracks present in the current MKV (used when `AVPlayer` WebVTT cannot show them).
@@ -266,11 +389,14 @@ final class MKVPlayerViewModel: Identifiable {
             let wantsSubtitlesOn = savedPreference?.subtitlesEnabled ?? globalSubtitlesDefault
             shouldAutoEnableSubtitles = wantsSubtitlesOn
 
-            // Step 4: Configure native audio menu, eager WebVTT text readers, and saved track defaults.
+            // Step 4: Configure eager WebVTT text readers and saved track defaults.
+            // Keep `nativeAudioTrackMenu = false` because our custom `Audio` info tab displays
+            // exact single-selection state and codec/channel formats (AVKit's loopback menu marks
+            // all untagged tracks checked and mislabels them with the device locale).
             var options = LoadOptions()
             options.prepareNativeSubtitles = true
             options.eagerNativeSubtitleReaders = true
-            options.nativeAudioTrackMenu = true
+            options.nativeAudioTrackMenu = false
             if wantsSubtitlesOn {
                 if let savedSubtitleID = savedPreference?.subtitleTrackID {
                     options.initialSubtitleTrackID = savedSubtitleID

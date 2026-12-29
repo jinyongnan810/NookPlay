@@ -9,6 +9,16 @@ import AVFoundation
 import AVKit
 import SwiftUI
 
+/// Optional custom info tab configuration hosted inside `AVPlayerViewController.customInfoViewControllers`.
+struct PlayerInfoTab {
+    /// Localized title displayed on the info-panel tab bar.
+    let title: String
+    /// Preferred content dimensions for the tab sheet.
+    let preferredSize: CGSize
+    /// SwiftUI content rendered inside the custom info tab.
+    let content: AnyView
+}
+
 /// A SwiftUI wrapper around `AVPlayerViewController`.
 ///
 /// This is the native system media player on visionOS, so using it preserves
@@ -26,6 +36,8 @@ struct SystemVideoPlayer: UIViewControllerRepresentable {
     let showsSeatControls: Bool
     /// Optional non-interactive SwiftUI overlay hosted inside `AVPlayerViewController.contentOverlayView`.
     let overlayContent: AnyView?
+    /// Optional additional info tab (e.g. MKV audio track selector) shown alongside `"Position"`.
+    let extraInfoTab: PlayerInfoTab?
     /// Called when the system player is about to end fullscreen presentation.
     let onWillEndFullScreenPresentation: (() -> Void)?
 
@@ -36,6 +48,7 @@ struct SystemVideoPlayer: UIViewControllerRepresentable {
         appModel: AppModel,
         showsSeatControls: Bool,
         overlayContent: AnyView? = nil,
+        extraInfoTab: PlayerInfoTab? = nil,
         onWillEndFullScreenPresentation: (() -> Void)? = nil
     ) {
         self.player = player
@@ -43,6 +56,7 @@ struct SystemVideoPlayer: UIViewControllerRepresentable {
         self.appModel = appModel
         self.showsSeatControls = showsSeatControls
         self.overlayContent = overlayContent
+        self.extraInfoTab = extraInfoTab
         self.onWillEndFullScreenPresentation = onWillEndFullScreenPresentation
     }
 
@@ -70,7 +84,8 @@ struct SystemVideoPlayer: UIViewControllerRepresentable {
         controller.delegate = context.coordinator
         context.coordinator.updateCustomInfoViewControllers(
             on: controller,
-            showsSeatControls: showsSeatControls
+            showsSeatControls: showsSeatControls,
+            extraInfoTab: extraInfoTab
         )
         context.coordinator.updateOverlayContent(overlayContent, on: controller)
         return controller
@@ -92,7 +107,8 @@ struct SystemVideoPlayer: UIViewControllerRepresentable {
 
         context.coordinator.updateCustomInfoViewControllers(
             on: controller,
-            showsSeatControls: showsSeatControls
+            showsSeatControls: showsSeatControls,
+            extraInfoTab: extraInfoTab
         )
         context.coordinator.updateOverlayContent(overlayContent, on: controller)
     }
@@ -119,6 +135,8 @@ extension SystemVideoPlayer {
         private let appModel: AppModel
         /// Lazily created hosting controller reused across SwiftUI updates.
         private var seatControlsController: UIHostingController<TheaterSeatControlsView>?
+        /// Retained hosting controller for the optional extra info tab (e.g., MKV audio selector).
+        private var extraInfoHostingController: UIHostingController<AnyView>?
         /// Retained hosting controller mounted inside `AVPlayerViewController.contentOverlayView`.
         private var overlayHostingController: UIHostingController<AnyView>?
 
@@ -131,25 +149,52 @@ extension SystemVideoPlayer {
             self.onWillEndFullScreenPresentation = onWillEndFullScreenPresentation
         }
 
-        /// Adds or removes the theater position tab without replacing it on unrelated updates.
+        /// Adds or removes custom info tabs without replacing existing controllers on unrelated updates.
         ///
         /// - Parameters:
         ///   - controller: The active `AVPlayerViewController`.
         ///   - showsSeatControls: Whether the flat custom environment is currently presented.
+        ///   - extraInfoTab: Optional extra tab such as the MKV audio track selector.
         func updateCustomInfoViewControllers(
             on controller: AVPlayerViewController,
-            showsSeatControls: Bool
+            showsSeatControls: Bool,
+            extraInfoTab: PlayerInfoTab?
         ) {
+            var desired: [UIViewController] = []
+
             if showsSeatControls {
-                let hostingController = seatControlsHostingController()
-                let isAlreadyInstalled = controller.customInfoViewControllers.count == 1
-                    && controller.customInfoViewControllers.first === hostingController
-                if !isAlreadyInstalled {
-                    controller.customInfoViewControllers = [hostingController]
-                }
-            } else if !controller.customInfoViewControllers.isEmpty {
-                controller.customInfoViewControllers = []
+                desired.append(seatControlsHostingController())
             }
+
+            if let extraInfoTab {
+                let extraController = extraInfoController(for: extraInfoTab)
+                desired.append(extraController)
+            } else {
+                extraInfoHostingController = nil
+            }
+
+            let isUnchanged = controller.customInfoViewControllers.count == desired.count
+                && zip(controller.customInfoViewControllers, desired).allSatisfy { $0 === $1 }
+            if !isUnchanged {
+                controller.customInfoViewControllers = desired
+            }
+        }
+
+        /// Returns or updates the retained hosting controller for an optional extra info tab.
+        private func extraInfoController(for tab: PlayerInfoTab) -> UIHostingController<AnyView> {
+            if let existing = extraInfoHostingController {
+                existing.rootView = tab.content
+                existing.title = tab.title
+                existing.preferredContentSize = tab.preferredSize
+                return existing
+            }
+
+            let hostingController = UIHostingController(rootView: tab.content)
+            hostingController.title = tab.title
+            hostingController.preferredContentSize = tab.preferredSize
+            hostingController.view.backgroundColor = .clear
+            extraInfoHostingController = hostingController
+            return hostingController
         }
 
         /// Installs, updates, or removes the optional non-interactive overlay inside `contentOverlayView`.

@@ -90,12 +90,24 @@ struct MKVPlayerView: View {
                     )
                     : nil
 
+                let audioInfoTab: PlayerInfoTab? = viewModel.audioTracks.count > 1
+                    ? PlayerInfoTab(
+                        title: "Audio",
+                        preferredSize: CGSize(
+                            width: 440,
+                            height: min(360, max(140, CGFloat(viewModel.audioTracks.count) * 62 + 32))
+                        ),
+                        content: AnyView(MKVAudioTracksInfoView(viewModel: viewModel))
+                    )
+                    : nil
+
                 SystemVideoPlayer(
                     player: nativePlayer,
                     videoGravity: .resizeAspect,
                     appModel: appModel,
                     showsSeatControls: appModel.isImmersiveSpacePresented && viewModel.projectionMode == .flat2D,
                     overlayContent: bitmapOverlay,
+                    extraInfoTab: audioInfoTab,
                     onWillEndFullScreenPresentation: closePlayer
                 )
                 .ignoresSafeArea()
