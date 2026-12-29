@@ -16,12 +16,8 @@ import UniformTypeIdentifiers
 /// This screen lets the user pick a video file from Files/iCloud and immediately
 /// presents playback when the import succeeds.
 struct LocalVideoPickerView: View {
-    /// The movie content types that the system importer should expose.
-    ///
-    /// `AVPlayer` supports more than the previous `.mp4`-only filter, so the file
-    /// picker now accepts general movie content and lets AVFoundation validate the
-    /// specific encoding at playback time.
-    private static let supportedVideoContentTypes: [UTType] = [.movie]
+    /// The movie content types that the system importer should expose (standard movies plus `.mkv`).
+    private static let supportedVideoContentTypes: [UTType] = MKVPlaybackSupport.supportedFileImporterContentTypes
     /// The strategy used when importing videos from the photo library.
     ///
     /// Switch this between `.copyToTemporaryFile` and `.useImportedFileDirectly`
@@ -234,6 +230,25 @@ struct LocalVideoPickerView: View {
                     let media = try await MainActor.run {
                         try accessManager.importPlayableMedia(from: url)
                     }
+
+                    // Route `.mkv` files through the isolated AetherEngine pipeline so normal
+                    // `AVPlayer`-playable videos remain completely untouched.
+                    if MKVPlaybackSupport.isMKV(url: media.streamURL, displayFilename: media.subtitle) {
+                        let detectedMode: StereoProjectionMode = MKVPlaybackSupport.hasStereo180FilenameHint(media.subtitle)
+                            ? .sideBySide180
+                            : .flat2D
+
+                        guard !Task.isCancelled else {
+                            return
+                        }
+
+                        await MainActor.run {
+                            appModel.presentMKVPlayer(for: media.asMediaSource, initialProjectionMode: detectedMode)
+                            finishImport()
+                        }
+                        return
+                    }
+
                     let preparedPlayerItem = await PlayerViewModel.makePreparedPlayerItem(for: media.asMediaSource)
                     let detectedMode = await StereoVideoDetector.detectProjectionMode(
                         for: media.streamURL,

@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		A1E74E032F80000100000003 /* AetherEngine in Frameworks */ = {isa = PBXBuildFile; productRef = A1E74E022F80000100000002 /* AetherEngine */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		3FCDD5902F6C0F0300B3E94C /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -53,6 +57,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A1E74E032F80000100000003 /* AetherEngine in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -113,6 +118,7 @@
 			);
 			name = NookPlay;
 			packageProductDependencies = (
+				A1E74E022F80000100000002 /* AetherEngine */,
 			);
 			productName = NookPlay;
 			productReference = 3FCDD57D2F6C0F0100B3E94C /* NookPlay.app */;
@@ -169,6 +175,9 @@
 			);
 			mainGroup = 3FCDD5742F6C0F0100B3E94C;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A1E74E012F80000100000001 /* XCRemoteSwiftPackageReference "AetherEngine" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 3FCDD57E2F6C0F0100B3E94C /* Products */;
 			projectDirPath = "";
@@ -485,6 +494,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		A1E74E012F80000100000001 /* XCRemoteSwiftPackageReference "AetherEngine" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/superuser404notfound/AetherEngine";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 7.87.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A1E74E022F80000100000002 /* AetherEngine */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1E74E012F80000100000001 /* XCRemoteSwiftPackageReference "AetherEngine" */;
+			productName = AetherEngine;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 3FCDD5752F6C0F0100B3E94C /* Project object */;
 }

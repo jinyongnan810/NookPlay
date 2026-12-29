@@ -173,6 +173,16 @@ struct MediaServerBrowserView: View {
             return
         }
 
+        // Route `.mkv` DLNA streams through the isolated AetherEngine pipeline.
+        if MKVPlaybackSupport.isMKV(
+            url: mediaSource.streamURL,
+            displayFilename: item.title,
+            mimeType: item.mimeType
+        ) {
+            appModel.presentMKVPlayer(for: mediaSource)
+            return
+        }
+
         appModel.presentPlayer(for: mediaSource)
     }
 }

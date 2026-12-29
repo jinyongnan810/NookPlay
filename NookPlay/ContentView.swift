@@ -82,6 +82,28 @@ struct ContentView: View {
                 PlayerView(viewModel: activePlayerViewModel)
             }
         }
+        .fullScreenCover(
+            isPresented: Binding(
+                get: {
+                    appModel.isMKVPlayerPresented && appModel.activeMKVViewModel != nil
+                },
+                set: { isPresented in
+                    guard !isPresented,
+                          !appModel.isStereoWindowDismissed,
+                          let activeMKVViewModel = appModel.activeMKVViewModel
+                    else {
+                        return
+                    }
+
+                    activeMKVViewModel.handleDisappear()
+                    appModel.endMKVPlayback(for: activeMKVViewModel)
+                }
+            )
+        ) {
+            if let activeMKVViewModel = appModel.activeMKVViewModel {
+                MKVPlayerView(viewModel: activeMKVViewModel)
+            }
+        }
     }
 }
 

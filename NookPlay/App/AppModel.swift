@@ -88,6 +88,10 @@ final class AppModel {
     var activePlayerViewModel: PlayerViewModel?
     /// Whether the windowed player UI should currently be presented.
     var isPlayerPresented = false
+    /// The active MKV playback session powered by `AetherEngine`, if one is active.
+    var activeMKVViewModel: MKVPlayerViewModel?
+    /// Whether the fullscreen MKV player cover should currently be presented.
+    var isMKVPlayerPresented = false
     /// Whether the immersive playback environment is currently open.
     var isImmersiveSpacePresented = false
     /// Immersion style for the player space (`.mixed` shows real-life surroundings in VR, `.full` hides them for Nook).
@@ -265,6 +269,36 @@ final class AppModel {
         isPlayerPresented = false
         isImmersiveSpacePresented = false
         activePlayerViewModel = nil
+    }
+
+    // MARK: MKV Playback
+
+    /// Starts an isolated MKV playback session via `AetherEngine` without affecting `AVPlayer` playback.
+    ///
+    /// - Parameters:
+    ///   - mediaSource: The MKV media item to play.
+    ///   - initialProjectionMode: Optional projection mode applied on launch.
+    func presentMKVPlayer(
+        for mediaSource: AnyPlayableMediaSource,
+        initialProjectionMode: StereoProjectionMode = .flat2D
+    ) {
+        let viewModel = MKVPlayerViewModel(mediaSource: mediaSource)
+        viewModel.setProjectionMode(initialProjectionMode)
+        activeMKVViewModel = viewModel
+        isMKVPlayerPresented = true
+    }
+
+    /// Ends the active MKV playback session when its owning view is dismissed.
+    ///
+    /// - Parameter viewModel: The MKV player view model being dismissed.
+    func endMKVPlayback(for viewModel: MKVPlayerViewModel) {
+        guard activeMKVViewModel === viewModel else {
+            return
+        }
+
+        isMKVPlayerPresented = false
+        isImmersiveSpacePresented = false
+        activeMKVViewModel = nil
     }
 
     // MARK: Web Immersive Environments

@@ -5,6 +5,8 @@
 //  Created by Codex on 2026/03/19.
 //
 
+import AetherEngine
+import AVFoundation
 import RealityKit
 import SwiftUI
 
@@ -42,6 +44,14 @@ struct ImmersivePlayerView: View {
     private static let stereoDomeHeightMeters: Float = 1.4
     /// Attachment identifier for floating VR playback controls.
     private static let controlsAttachmentID = "stereo-controls"
+    /// Attachment identifier hosting a software-decoded MKV surface inside Nook.
+    private static let softwareScreenAttachmentID = "mkv-software-screen"
+    /// Attachment identifier hosting floating playback and seat controls for software MKV in Nook.
+    private static let softwareControlsAttachmentID = "mkv-software-controls"
+    /// Approximate SwiftUI point-to-meter conversion scale used by visionOS attachments.
+    private static let attachmentPointsPerMeter: Float = 1360
+    /// Base width in points for the software-decoded MKV theater screen attachment.
+    private static let softwareScreenBaseWidthPoints: CGFloat = 1920
     /// Duration before the VR control panel automatically fades out after inactivity.
     private static let controlsAutoHideDelay: Duration = .seconds(5)
     /// Fade-in duration used when revealing the VR control panel.
@@ -86,6 +96,12 @@ struct ImmersivePlayerView: View {
     @State private var dockingRegionEntity: Entity?
     /// Cached `DockingRegionComponent` retained for restoring after scene dismissal.
     @State private var savedDockingRegionComponent: DockingRegionComponent?
+    /// RealityKit attachment entity hosting `AetherPlayerSurface` for software-decoded MKVs in Nook.
+    @State private var softwareScreenEntity: Entity?
+    /// Drives live ambient floor/ceiling light spill for software-decoded MKVs inside Nook.
+    @State private var mkvSpillRenderer = MKVTheaterSpillRenderer()
+    /// Whether the inline seat preset panel is expanded inside the floating software MKV controls.
+    @State private var showsSoftwareSeatPanel = false
     /// Horizontal X and back-plane Z center of the docked video region.
     @State private var dockBaseCenter: SIMD3<Float> = Self.defaultDockCenter
     /// RealityKit dome entity displaying stereoscopic SBS video.
@@ -117,6 +133,34 @@ struct ImmersivePlayerView: View {
     /// Optional error message shown if loading the stereo shader material fails.
     @State private var stereoErrorMessage: String?
 
+    // MARK: Active Session Helpers
+
+    /// Returns the active projection mode across normal `AVPlayer` and MKV sessions.
+    private var activeProjectionMode: StereoProjectionMode {
+        appModel.activePlayerViewModel?.projectionMode
+            ?? appModel.activeMKVViewModel?.projectionMode
+            ?? .flat2D
+    }
+
+    /// Returns the active video aspect ratio across normal `AVPlayer` and MKV sessions.
+    private var activeVideoAspectRatio: CGFloat? {
+        appModel.activePlayerViewModel?.videoAspectRatio
+            ?? appModel.activeMKVViewModel?.videoAspectRatio
+    }
+
+    /// Returns the active `AVPlayer` when playing a normal video or native-loopback MKV.
+    private var activeAVPlayer: AVPlayer? {
+        appModel.activePlayerViewModel?.player
+            ?? appModel.activeMKVViewModel?.currentAVPlayer
+    }
+
+    /// Whether the theater should render a software-decoded MKV via a RealityKit attachment.
+    private var isSoftwareMKVInTheater: Bool {
+        appModel.activePlayerViewModel == nil
+            && appModel.activeMKVViewModel?.usesSoftwareSurface == true
+            && activeProjectionMode == .flat2D
+    }
+
     // MARK: Body
 
     var body: some View {
@@ -141,22 +185,50 @@ struct ImmersivePlayerView: View {
                 content.add(controls)
             }
 
-            // Step 4: Subscribe to RealityKit's frame loop to update SBS video frames smoothly.
+            // Step 4: Mount the software-decoded MKV screen, ambient spill planes, and floating controls.
+            mkvSpillRenderer.install(in: environmentRoot)
+            if let softwareScreen = attachments.entity(for: Self.softwareScreenAttachmentID) {
+                softwareScreen.isEnabled = false
+                softwareScreenEntity = softwareScreen
+                content.add(softwareScreen)
+            }
+            if let softwareControls = attachments.entity(for: Self.softwareControlsAttachmentID) {
+                softwareControls.position = [0, 0.90, -1.52]
+                softwareControls.transform.rotation = simd_quatf(angle: -.pi / 12, axis: [1, 0, 0])
+                softwareControls.isEnabled = false
+                content.add(softwareControls)
+            }
+            syncSoftwareTheaterMode()
+            updateTheaterLayout(
+                for: activeVideoAspectRatio,
+                position: appModel.theaterSeatPosition,
+                height: appModel.theaterSeatHeight,
+                animated: false
+            )
+
+            // Step 5: Subscribe to RealityKit's frame loop to update SBS video frames smoothly.
             updateSubscription = content.subscribe(to: SceneEvents.Update.self) { _ in
-                guard appModel.activePlayerViewModel?.projectionMode.isStereoImmersive == true else {
+                guard activeProjectionMode.isStereoImmersive else {
                     return
                 }
 
                 stereoRenderer.updateFrame()
             }
 
-            await configureScene(for: appModel.activePlayerViewModel?.projectionMode ?? .flat2D, attachments: attachments)
+            await configureScene(for: activeProjectionMode, attachments: attachments)
         } update: { _, attachments in
-            let mode = appModel.activePlayerViewModel?.projectionMode ?? .flat2D
-            updateVisibility(for: mode, attachments: attachments)
+            updateVisibility(for: activeProjectionMode, attachments: attachments)
         } attachments: {
             Attachment(id: Self.controlsAttachmentID) {
                 stereoControlsBar
+            }
+
+            Attachment(id: Self.softwareScreenAttachmentID) {
+                softwareMKVTheaterScreen
+            }
+
+            Attachment(id: Self.softwareControlsAttachmentID) {
+                softwareMKVControlsBar
             }
         }
         .gesture(
@@ -167,7 +239,7 @@ struct ImmersivePlayerView: View {
                         .targetedToEntity(stereoDomeEntity)
                 )
                 .onEnded { value in
-                    guard appModel.activePlayerViewModel?.projectionMode.isStereoImmersive == true else {
+                    guard activeProjectionMode.isStereoImmersive else {
                         return
                     }
 
@@ -200,14 +272,14 @@ struct ImmersivePlayerView: View {
                     magnifyStartDistanceOffset = nil
                 }
         )
-        .onChange(of: appModel.activePlayerViewModel?.projectionMode ?? .flat2D) { _, newMode in
+        .onChange(of: activeProjectionMode) { _, newMode in
             Task {
                 await configureStereoDomeIfNeeded(for: newMode)
             }
         }
         .onChange(of: appModel.theaterSeatPosition) { _, newPosition in
             updateTheaterLayout(
-                for: appModel.activePlayerViewModel?.videoAspectRatio,
+                for: activeVideoAspectRatio,
                 position: newPosition,
                 height: appModel.theaterSeatHeight,
                 animated: true
@@ -215,15 +287,24 @@ struct ImmersivePlayerView: View {
         }
         .onChange(of: appModel.theaterSeatHeight) { _, newHeight in
             updateTheaterLayout(
-                for: appModel.activePlayerViewModel?.videoAspectRatio,
+                for: activeVideoAspectRatio,
                 position: appModel.theaterSeatPosition,
                 height: newHeight,
                 animated: true
             )
         }
-        .onChange(of: appModel.activePlayerViewModel?.videoAspectRatio) { _, newAspectRatio in
+        .onChange(of: activeVideoAspectRatio) { _, newAspectRatio in
             updateTheaterLayout(
                 for: newAspectRatio,
+                position: appModel.theaterSeatPosition,
+                height: appModel.theaterSeatHeight,
+                animated: false
+            )
+        }
+        .onChange(of: isSoftwareMKVInTheater) { _, _ in
+            syncSoftwareTheaterMode()
+            updateTheaterLayout(
+                for: activeVideoAspectRatio,
                 position: appModel.theaterSeatPosition,
                 height: appModel.theaterSeatHeight,
                 animated: false
@@ -232,10 +313,14 @@ struct ImmersivePlayerView: View {
         .onAppear {
             showControlsAndScheduleAutoHide()
             resetDomeTransform()
+            syncSoftwareTheaterMode()
             appModel.setImmersiveSpacePresented(true)
         }
         .onDisappear {
             cancelControlsAutoHide()
+            mkvSpillRenderer.deactivate()
+            floorSpillEntity?.isEnabled = true
+            ceilingSpillEntity?.isEnabled = true
             if let dockingRegionEntity, let savedDockingRegionComponent {
                 dockingRegionEntity.components.set(savedDockingRegionComponent)
             }
@@ -246,6 +331,7 @@ struct ImmersivePlayerView: View {
 
             let shouldRestoreWindow = appModel.isStereoWindowDismissed
             appModel.activePlayerViewModel?.setProjectionMode(.flat2D)
+            appModel.activeMKVViewModel?.setProjectionMode(.flat2D)
             appModel.setImmersiveSpacePresented(false)
 
             // Always restore the primary app window when exiting VR (including Digital Crown exit)
@@ -257,12 +343,158 @@ struct ImmersivePlayerView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             appModel.activePlayerViewModel?.handleScenePhaseChange(newPhase)
+            appModel.activeMKVViewModel?.handleScenePhaseChange(newPhase)
         }
         .upperLimbVisibility(.visible)
         .persistentSystemOverlays(.visible)
     }
 
     // MARK: Subviews
+
+    /// Software-decoded MKV video surface mounted at `Video_Dock`'s position inside Nook.
+    @ViewBuilder
+    private var softwareMKVTheaterScreen: some View {
+        if let mkvViewModel = appModel.activeMKVViewModel,
+           let engine = mkvViewModel.engine,
+           isSoftwareMKVInTheater
+        {
+            let aspect = max(mkvViewModel.videoAspectRatio, 0.1)
+            let screenHeightPoints = Self.softwareScreenBaseWidthPoints / aspect
+            AetherPlayerSurface(engine: engine)
+                .frame(width: Self.softwareScreenBaseWidthPoints, height: screenHeightPoints)
+                .background(Color.black)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    toggleControlsVisibility()
+                }
+        }
+    }
+
+    /// Floating glass control bar shown inside Nook for software-decoded MKV playback.
+    @ViewBuilder
+    private var softwareMKVControlsBar: some View {
+        if let mkvViewModel = appModel.activeMKVViewModel, isSoftwareMKVInTheater {
+            VStack(spacing: 12) {
+                if showsSoftwareSeatPanel {
+                    TheaterSeatControlsView(appModel: appModel)
+                        .padding(16)
+                        .glassBackgroundEffect(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                }
+
+                HStack(spacing: 16) {
+                    Button {
+                        mkvViewModel.skip(by: -10)
+                        scheduleControlsAutoHide()
+                    } label: {
+                        Image(systemName: "gobackward.10")
+                            .font(.title2.weight(.medium))
+                            .frame(width: 48, height: 48)
+                    }
+                    .buttonStyle(.borderless)
+                    .buttonBorderShape(.circle)
+                    .accessibilityLabel("Skip back 10 seconds")
+
+                    Button {
+                        mkvViewModel.togglePlayback()
+                        scheduleControlsAutoHide()
+                    } label: {
+                        Image(systemName: mkvViewModel.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.title.weight(.semibold))
+                            .frame(width: 58, height: 58)
+                    }
+                    .buttonStyle(.borderless)
+                    .buttonBorderShape(.circle)
+                    .background(.white.opacity(0.16), in: Circle())
+                    .accessibilityLabel(mkvViewModel.isPlaying ? "Pause" : "Play")
+
+                    Button {
+                        mkvViewModel.skip(by: 10)
+                        scheduleControlsAutoHide()
+                    } label: {
+                        Image(systemName: "goforward.10")
+                            .font(.title2.weight(.medium))
+                            .frame(width: 48, height: 48)
+                    }
+                    .buttonStyle(.borderless)
+                    .buttonBorderShape(.circle)
+                    .accessibilityLabel("Skip forward 10 seconds")
+
+                    Slider(
+                        value: Binding(
+                            get: { displayedTime(for: mkvViewModel.currentTime, duration: mkvViewModel.duration) },
+                            set: { scrubbedTime = $0 }
+                        ),
+                        in: 0 ... max(mkvViewModel.duration, 1),
+                        onEditingChanged: { editing in
+                            if editing {
+                                cancelControlsAutoHide()
+                                scrubbedTime = mkvViewModel.currentTime
+                                isScrubbing = true
+                            } else {
+                                let target = scrubbedTime
+                                isScrubbing = false
+                                mkvViewModel.seek(to: target)
+                                scheduleControlsAutoHide()
+                            }
+                        }
+                    )
+                    .tint(.white)
+                    .disabled(mkvViewModel.duration <= 0)
+                    .frame(maxWidth: .infinity)
+
+                    Button {
+                        showsSoftwareSeatPanel.toggle()
+                        scheduleControlsAutoHide()
+                    } label: {
+                        Image(systemName: "chair.lounge")
+                            .font(.title3.weight(.medium))
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    .buttonBorderShape(.circle)
+                    .background(showsSoftwareSeatPanel ? .white.opacity(0.24) : .white.opacity(0.10), in: Circle())
+                    .accessibilityLabel("Theater position")
+
+                    Button {
+                        cancelControlsAutoHide()
+                        exitMKVStereoMode(for: mkvViewModel, closeVideo: false)
+                    } label: {
+                        Image(systemName: "arrow.down.right.and.arrow.up.left")
+                            .font(.title3.weight(.medium))
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    .buttonBorderShape(.circle)
+                    .background(.white.opacity(0.10), in: Circle())
+                    .accessibilityLabel("Exit Nook")
+
+                    Button {
+                        cancelControlsAutoHide()
+                        exitMKVStereoMode(for: mkvViewModel, closeVideo: true)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.title3.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    .buttonBorderShape(.circle)
+                    .background(.white.opacity(0.12), in: Circle())
+                    .accessibilityLabel("Close video")
+                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 12)
+                .glassBackgroundEffect(in: Capsule())
+            }
+            .frame(width: 900)
+            .foregroundStyle(.white)
+            .opacity(areControlsVisible ? 1 : 0)
+            .allowsHitTesting(areControlsVisible)
+            .animation(
+                .easeInOut(duration: areControlsVisible ? Self.controlsFadeInDuration : Self.controlsFadeOutDuration),
+                value: areControlsVisible
+            )
+        }
+    }
 
     /// Floating playback control capsule modeled after the visionOS system video player bar.
     @ViewBuilder
@@ -271,7 +503,7 @@ struct ImmersivePlayerView: View {
            playerViewModel.projectionMode.isStereoImmersive
         {
             StereoControlsBar(
-                displayedTime: displayedTime(for: playerViewModel),
+                displayedTime: displayedTime(for: playerViewModel.currentTime, duration: playerViewModel.duration),
                 duration: playerViewModel.duration,
                 isPlaying: playerViewModel.isPlaying,
                 isScrubbing: isScrubbing,
@@ -315,6 +547,53 @@ struct ImmersivePlayerView: View {
                 .easeInOut(duration: areControlsVisible ? Self.controlsFadeInDuration : Self.controlsFadeOutDuration),
                 value: areControlsVisible
             )
+        } else if let mkvViewModel = appModel.activeMKVViewModel,
+                  mkvViewModel.projectionMode.isStereoImmersive
+        {
+            StereoControlsBar(
+                displayedTime: displayedTime(for: mkvViewModel.currentTime, duration: mkvViewModel.duration),
+                duration: mkvViewModel.duration,
+                isPlaying: mkvViewModel.isPlaying,
+                isScrubbing: isScrubbing,
+                errorMessage: stereoErrorMessage,
+                onScrubChanged: { newValue in
+                    scrubbedTime = newValue
+                },
+                onScrubEditingChanged: { editing in
+                    if editing {
+                        cancelControlsAutoHide()
+                        scrubbedTime = mkvViewModel.currentTime
+                        isScrubbing = true
+                    } else {
+                        let targetTime = scrubbedTime
+                        isScrubbing = false
+                        mkvViewModel.seek(to: targetTime)
+                        scheduleControlsAutoHide()
+                    }
+                },
+                onSkipBackward: {
+                    mkvViewModel.skip(by: -10)
+                    scheduleControlsAutoHide()
+                },
+                onTogglePlayback: {
+                    mkvViewModel.togglePlayback()
+                    scheduleControlsAutoHide()
+                },
+                onSkipForward: {
+                    mkvViewModel.skip(by: 10)
+                    scheduleControlsAutoHide()
+                },
+                onClose: {
+                    cancelControlsAutoHide()
+                    exitMKVStereoMode(for: mkvViewModel, closeVideo: true)
+                }
+            )
+            .opacity(areControlsVisible ? 1 : 0)
+            .allowsHitTesting(areControlsVisible)
+            .animation(
+                .easeInOut(duration: areControlsVisible ? Self.controlsFadeInDuration : Self.controlsFadeOutDuration),
+                value: areControlsVisible
+            )
         }
     }
 
@@ -345,12 +624,13 @@ struct ImmersivePlayerView: View {
         }
     }
 
-    /// Restarts the 5-second countdown that fades out the VR control panel.
+    /// Restarts the 5-second countdown that fades out the VR or software Nook control panel.
     private func scheduleControlsAutoHide() {
         cancelControlsAutoHide()
         guard !isScrubbing,
+              !showsSoftwareSeatPanel,
               stereoErrorMessage == nil,
-              appModel.activePlayerViewModel?.projectionMode.isStereoImmersive == true
+              activeProjectionMode.isStereoImmersive || isSoftwareMKVInTheater
         else {
             return
         }
@@ -381,7 +661,7 @@ struct ImmersivePlayerView: View {
     /// Rotates the stereo dome smoothly to follow a one-hand pinch-and-drag gesture.
     private func handleDomeDragChanged(_ value: EntityTargetValue<DragGesture.Value>) {
         // Ignore single-hand drag updates while a two-hand pinch/zoom is active.
-        guard appModel.activePlayerViewModel?.projectionMode.isStereoImmersive == true,
+        guard activeProjectionMode.isStereoImmersive,
               magnifyStartDistanceOffset == nil
         else {
             return
@@ -425,7 +705,7 @@ struct ImmersivePlayerView: View {
 
     /// Moves the stereo dome closer or farther in response to a two-hand pinch gesture.
     private func handleDomeMagnifyChanged(_ value: EntityTargetValue<MagnifyGesture.Value>) {
-        guard appModel.activePlayerViewModel?.projectionMode.isStereoImmersive == true else {
+        guard activeProjectionMode.isStereoImmersive else {
             return
         }
 
@@ -478,10 +758,10 @@ struct ImmersivePlayerView: View {
         return delta
     }
 
-    /// Returns the scrubber value while dragging, otherwise the player's current timestamp.
-    private func displayedTime(for playerViewModel: PlayerViewModel) -> Double {
-        let upperBound = max(playerViewModel.duration, 1)
-        let rawTime = isScrubbing ? scrubbedTime : playerViewModel.currentTime
+    /// Returns the scrubber value while dragging, otherwise the current playback timestamp.
+    private func displayedTime(for currentTime: Double, duration: Double) -> Double {
+        let upperBound = max(duration, 1)
+        let rawTime = isScrubbing ? scrubbedTime : currentTime
         return min(max(rawTime, 0), upperBound)
     }
 
@@ -503,6 +783,24 @@ struct ImmersivePlayerView: View {
         }
     }
 
+    /// Exits the stereo dome for a native-loopback MKV session and restores the primary window.
+    private func exitMKVStereoMode(for mkvViewModel: MKVPlayerViewModel, closeVideo: Bool) {
+        mkvViewModel.setProjectionMode(.flat2D)
+        if closeVideo {
+            mkvViewModel.handleDisappear()
+            appModel.endMKVPlayback(for: mkvViewModel)
+        }
+
+        if !appModel.isMainWindowOpen {
+            appModel.setMainWindowOpen(true)
+            openWindow(id: AppModel.mainWindowID)
+        }
+
+        Task {
+            await dismissImmersiveSpace()
+        }
+    }
+
     /// Enables `Ground` at full strength and mirrors it onto the ceiling aligned to `Video_Dock`.
     private func installTheaterSpillIfNeeded(in scene: Entity) {
         guard floorSpillEntity == nil else {
@@ -510,7 +808,7 @@ struct ImmersivePlayerView: View {
         }
 
         // Step 1: Locate `Video_Dock` and the entity holding `DockingRegionComponent`.
-        let initialAspect = appModel.activePlayerViewModel?.videoAspectRatio
+        let initialAspect = activeVideoAspectRatio
         let dockNode = scene.findEntity(named: Self.videoDockEntityName)
         let baseCenter = dockNode?.position ?? Self.defaultDockCenter
         dockBaseCenter = baseCenter
@@ -552,7 +850,7 @@ struct ImmersivePlayerView: View {
         )
     }
 
-    /// Synchronizes `Video_Dock`, floor, and ceiling positions for the aspect ratio and seat presets.
+    /// Synchronizes `Video_Dock`, floor, ceiling, and optional software MKV screen for the current layout.
     private func updateTheaterLayout(
         for aspectRatio: CGFloat?,
         position: TheaterSeatPosition,
@@ -560,6 +858,8 @@ struct ImmersivePlayerView: View {
         animated: Bool
     ) {
         let screenHeight = fittedScreenHeight(for: aspectRatio)
+        let aspect = Float(max(aspectRatio ?? 16.0 / 9.0, 0.1))
+        let screenWidth = screenHeight * aspect
         let floorY = height.floorYMeters
         let targetZ = position.dockZMeters
         let dockCenterY = floorY + Self.screenGapMeters + screenHeight / 2
@@ -569,10 +869,50 @@ struct ImmersivePlayerView: View {
         let targetFloorPosition = SIMD3<Float>(dockBaseCenter.x, floorY, targetZ)
         let targetCeilingPosition = SIMD3<Float>(dockBaseCenter.x, ceilingY, targetZ)
 
+        // Toggle `DockingRegionComponent` off only while a software-decoded MKV owns the screen plane.
+        // Note: on `.loopback` routes, `currentAVPlayer` is active so native docking remains intact.
+        if let dockingRegionEntity, let savedDockingRegionComponent {
+            if isSoftwareMKVInTheater {
+                dockingRegionEntity.components.remove(DockingRegionComponent.self)
+            } else if dockingRegionEntity.components[DockingRegionComponent.self] == nil {
+                dockingRegionEntity.components.set(savedDockingRegionComponent)
+            }
+        }
+
+        // Size and position the software-decoded MKV screen attachment to match `Video_Dock`.
+        if let softwareScreenEntity {
+            let naturalWidthMeters = Float(Self.softwareScreenBaseWidthPoints) / Self.attachmentPointsPerMeter
+            let scaleFactor = screenWidth / max(naturalWidthMeters, 0.001)
+            let targetTransform = Transform(
+                scale: SIMD3<Float>(repeating: scaleFactor),
+                rotation: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1),
+                translation: targetDockPosition
+            )
+            if animated, simd_distance(softwareScreenEntity.position, targetDockPosition) > 0.001 {
+                softwareScreenEntity.move(
+                    to: targetTransform,
+                    relativeTo: softwareScreenEntity.parent,
+                    duration: Self.seatMoveDuration,
+                    timingFunction: .easeInOut
+                )
+            } else {
+                softwareScreenEntity.transform = targetTransform
+            }
+        }
+
         var didMove = false
         didMove = moveEntity(videoDockEntity, to: targetDockPosition, animated: animated) || didMove
         didMove = moveEntity(floorSpillEntity, to: targetFloorPosition, animated: animated) || didMove
         didMove = moveEntity(ceilingSpillEntity, to: targetCeilingPosition, animated: animated) || didMove
+        mkvSpillRenderer.updateLayout(
+            centerX: dockBaseCenter.x,
+            floorY: floorY,
+            ceilingY: ceilingY,
+            screenZ: targetZ,
+            screenWidth: screenWidth,
+            duration: Self.seatMoveDuration,
+            animated: animated
+        )
 
         if didMove {
             #if DEBUG
@@ -639,13 +979,28 @@ struct ImmersivePlayerView: View {
         await configureStereoDomeIfNeeded(for: mode)
     }
 
-    /// Toggles between the docked 2D theater scene and the stereo SBS dome.
+    /// Toggles between native `Ground`/`Ceiling` light spill and live software MKV spill planes.
+    private func syncSoftwareTheaterMode() {
+        if isSoftwareMKVInTheater, let engine = appModel.activeMKVViewModel?.engine {
+            floorSpillEntity?.isEnabled = false
+            ceilingSpillEntity?.isEnabled = false
+            mkvSpillRenderer.activate(engine: engine)
+        } else {
+            mkvSpillRenderer.deactivate()
+            floorSpillEntity?.isEnabled = true
+            ceilingSpillEntity?.isEnabled = true
+        }
+    }
+
+    /// Toggles between the docked 2D theater scene, software MKV screen, and the stereo SBS dome.
     private func updateVisibility(for mode: StereoProjectionMode, attachments: RealityViewAttachments) {
         let isStereo = mode.isStereoImmersive
         environmentRoot.isEnabled = !isStereo
         stereoDomeEntity.isEnabled = isStereo
         // Keep the attachment entity enabled during stereo playback so fade-out animations stay visible.
         attachments.entity(for: Self.controlsAttachmentID)?.isEnabled = isStereo
+        attachments.entity(for: Self.softwareScreenAttachmentID)?.isEnabled = isSoftwareMKVInTheater
+        attachments.entity(for: Self.softwareControlsAttachmentID)?.isEnabled = isSoftwareMKVInTheater
     }
 
     /// Builds the spherical mesh and binds `StereoVideoRenderer` when entering a stereo mode.
@@ -678,7 +1033,7 @@ struct ImmersivePlayerView: View {
         }
 
         // Step 2: Bind the active player and shader material to the dome entity.
-        guard let player = appModel.activePlayerViewModel?.player else {
+        guard let player = activeAVPlayer else {
             return
         }
 
