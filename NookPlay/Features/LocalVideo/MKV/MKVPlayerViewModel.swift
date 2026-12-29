@@ -399,10 +399,15 @@ final class MKVPlayerViewModel: Identifiable {
             // Keep `nativeAudioTrackMenu = false` because our custom `Audio` info tab displays
             // exact single-selection state and codec/channel formats (AVKit's loopback menu marks
             // all untagged tracks checked and mislabels them with the device locale).
+            // For optical disc sources (`discDescriptor != nil`), disable eager native subtitle
+            // readers and background scrub previews so side demuxers do not compete with the
+            // single-head drive or trigger redundant full-playlist scans.
+            let isDiscSource = mediaSource.discDescriptor != nil
             var options = LoadOptions()
             options.isLive = mediaSource.isLiveStream
             options.prepareNativeSubtitles = true
-            options.eagerNativeSubtitleReaders = true
+            options.eagerNativeSubtitleReaders = !isDiscSource
+            options.generatesBackgroundScrubPreviews = !isDiscSource
             options.nativeAudioTrackMenu = false
             if wantsSubtitlesOn {
                 if let savedSubtitleID = savedPreference?.subtitleTrackID {

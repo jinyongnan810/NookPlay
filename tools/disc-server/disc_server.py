@@ -28,8 +28,19 @@ from urllib.parse import quote, unquote
 AACS_UNIT_SIZE = 6144
 # DVD sector size in bytes used by libdvdcss.
 DVD_SECTOR_SIZE = 2048
-# Read/decrypt batch size aligned to both 6144 and 2048 (~512 KB).
-STREAM_BATCH_BYTES = AACS_UNIT_SIZE * 84
+# Read/decrypt batch size aligned to both 6144 and 2048 (~2 MB) to minimize optical drive head thrashing.
+STREAM_BATCH_BYTES = AACS_UNIT_SIZE * 340
+# Keep-alive idle timeout for reused HTTP/1.1 connections (seconds).
+KEEP_ALIVE_TIMEOUT_SECONDS = 30
+# Serializes log output across concurrent HTTP handler threads.
+_LOG_LOCK = threading.Lock()
+
+
+def log(message: str) -> None:
+    """Writes a single timestamped log line safely across concurrent threads."""
+    timestamp = time.strftime("%H:%M:%S")
+    with _LOG_LOCK:
+        print(f"[{timestamp}] {message}", flush=True)
 # Default MakeMKV libmmbd library path on macOS.
 DEFAULT_LIBMMBD_PATH = "/Applications/MakeMKV.app/Contents/lib/libmmbd_new.dylib"
 # Bonjour service type matched in NookPlay's Info.plist (`NSBonjourServices`).
@@ -376,9 +387,12 @@ def make_handler(manager: DiscManager, server_name: str):
 
     class DiscHTTPHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+        timeout = KEEP_ALIVE_TIMEOUT_SECONDS
 
         def log_message(self, format: str, *args) -> None:
-            print(f"[http] {self.address_string()} - {format % args}", flush=True)
+            rng = self.headers.get("Range")
+            suffix = f" [Range: {rng}]" if rng else ""
+            log(f"[http] {self.address_string()} - {format % args}{suffix}")
 
         def do_HEAD(self) -> None:
             self._handle(send_body=False)
@@ -392,7 +406,7 @@ def make_handler(manager: DiscManager, server_name: str):
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
-            self.send_header("Connection", "close")
+            self.send_header("Connection", "keep-alive")
             self.end_headers()
             if send_body:
                 self.wfile.write(data)
@@ -433,7 +447,7 @@ def make_handler(manager: DiscManager, server_name: str):
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Connection", "close")
+            self.send_header("Connection", "keep-alive")
             self.end_headers()
             if send_body:
                 self.wfile.write(data)
@@ -519,7 +533,8 @@ def make_handler(manager: DiscManager, server_name: str):
             if rng_header and rng is None:
                 self.send_response(416)
                 self.send_header("Content-Range", f"bytes */{total}")
-                self.send_header("Connection", "close")
+                self.send_header("Content-Length", "0")
+                self.send_header("Connection", "keep-alive")
                 self.end_headers()
                 return
 
@@ -535,13 +550,28 @@ def make_handler(manager: DiscManager, server_name: str):
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(chunk)))
-            self.send_header("Connection", "close")
+            self.send_header("Connection", "keep-alive")
             self.end_headers()
             if send_body:
                 try:
                     self.wfile.write(chunk)
                 except (BrokenPipeError, ConnectionResetError):
-                    pass
+                    self.close_connection = True
+
+        def _read_exact_units(self, f, drive_lock: threading.Lock, target_size: int, decrypt: bool) -> bytearray:
+            """Reads up to `target_size` bytes, filling short reads so AACS units stay 6144-byte aligned."""
+            buf = bytearray()
+            while len(buf) < target_size:
+                need = target_size - len(buf)
+                with drive_lock:
+                    raw = f.read(need)
+                if not raw:
+                    break
+                buf.extend(raw)
+                # Without decryption, return immediately so streaming latency stays minimal.
+                if not decrypt:
+                    break
+            return buf
 
         def _serve_file(
             self,
@@ -562,7 +592,8 @@ def make_handler(manager: DiscManager, server_name: str):
             if rng_header and rng is None:
                 self.send_response(416)
                 self.send_header("Content-Range", f"bytes */{file_size}")
-                self.send_header("Connection", "close")
+                self.send_header("Content-Length", "0")
+                self.send_header("Connection", "keep-alive")
                 self.end_headers()
                 return
 
@@ -580,7 +611,7 @@ def make_handler(manager: DiscManager, server_name: str):
             self.send_header("Content-Length", str(length))
             if status == 206:
                 self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
-            self.send_header("Connection", "close")
+            self.send_header("Connection", "keep-alive")
             self.end_headers()
 
             if not send_body or length <= 0:
@@ -602,12 +633,10 @@ def make_handler(manager: DiscManager, server_name: str):
                         else:
                             read_size = min(need, STREAM_BATCH_BYTES)
 
-                        with session.drive_lock:
-                            raw = f.read(read_size)
-                        if not raw:
+                        buf = self._read_exact_units(f, session.drive_lock, read_size, decrypt)
+                        if not buf:
                             break
 
-                        buf = bytearray(raw)
                         if decrypt and session.decryptor is not None:
                             session.decryptor.decrypt_units_inplace(buf)
 
@@ -616,10 +645,21 @@ def make_handler(manager: DiscManager, server_name: str):
                         self.wfile.write(out)
                         remaining -= len(out)
                         skip_head = 0
+                if remaining > 0:
+                    # Short body before promised Content-Length: close socket so client retries cleanly.
+                    self.close_connection = True
+                    log(
+                        f"[disc-server] Short read on {os.path.basename(full_path)}: "
+                        f"{remaining} bytes remaining at offset {end + 1 - remaining}"
+                    )
             except (BrokenPipeError, ConnectionResetError):
-                pass
-            except OSError:
-                pass
+                self.close_connection = True
+            except OSError as exc:
+                self.close_connection = True
+                log(
+                    f"[disc-server] Read error on {os.path.basename(full_path)} "
+                    f"(range {start}-{end}): {exc}"
+                )
 
     return DiscHTTPHandler
 
