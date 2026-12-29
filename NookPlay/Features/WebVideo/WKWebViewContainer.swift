@@ -110,6 +110,7 @@ struct WKWebViewContainer: UIViewRepresentable {
         var lastAnyHLSURL = null;
         var lastAnyHLSHeaders = {};
         var lastKeyHeaders = {};
+        var drmBlockedURLs = {};
         var vrPathPattern = /(?:^|[\/_\-.])(?:vr|vr180|vr360|sbs|180x180|equirect|equirectangular|fisheye)(?:$|[\/_\-.])/i;
         var vrKeywordPattern = /(?:^|[\/_\-.?&=])(?:vr180|vr360|sbs|180x180|equirect|equirectangular|fisheye)(?:$|[\/_\-.?&=])/i;
 
@@ -202,6 +203,32 @@ struct WKWebViewContainer: UIViewRepresentable {
             lastAnyHLSURL = null;
             lastAnyHLSHeaders = {};
             lastKeyHeaders = {};
+            drmBlockedURLs = {};
+        }
+
+        function markCurrentStreamAsDRM(reason, explicitURL) {
+            resetStreamCacheIfPageChanged();
+            if (explicitURL) {
+                drmBlockedURLs[explicitURL] = true;
+            }
+            if (lastMasterHLSURL) {
+                drmBlockedURLs[lastMasterHLSURL] = true;
+            }
+            if (lastAnyHLSURL) {
+                drmBlockedURLs[lastAnyHLSURL] = true;
+            }
+            lastMasterHLSURL = null;
+            lastMasterHLSHeaders = {};
+            lastAnyHLSURL = null;
+            lastAnyHLSHeaders = {};
+            lastKeyHeaders = {};
+            try {
+                window.webkit.messageHandlers.nookPlayVideoBridge.postMessage({
+                    eventType: 'drmDetected',
+                    reason: reason || 'drmDetected',
+                    pageURL: window.location.href
+                });
+            } catch (e) {}
         }
 
         function isDRMProtectedURL(url) {
@@ -380,11 +407,12 @@ struct WKWebViewContainer: UIViewRepresentable {
                 });
             }
 
-            // Skip FairPlay/DRM manifests completely so native AVPlayer never hijacks EME playback.
+            // Skip FairPlay/DRM manifests completely and clear any cached stream tied to this DRM session.
             if (isDRM) {
-                if (lower.indexOf('.m3u8') !== -1 || lower.indexOf('/fplic') !== -1) {
+                if (lower.indexOf('.m3u8') !== -1 || lower.indexOf('/fplic') !== -1 || lower.indexOf('fairplay') !== -1) {
                     debugLog('skippedDRMURL', { source: source || 'unknown', url: sanitizeURLForLog(absoluteURL) });
                 }
+                markCurrentStreamAsDRM(source || 'networkDRM', lower.indexOf('.m3u8') !== -1 ? absoluteURL : null);
                 return;
             }
 
@@ -396,7 +424,7 @@ struct WKWebViewContainer: UIViewRepresentable {
                 return;
             }
 
-            if (lower.indexOf('.m3u8') === -1) {
+            if (lower.indexOf('.m3u8') === -1 || drmBlockedURLs[absoluteURL]) {
                 return;
             }
 
@@ -420,7 +448,7 @@ struct WKWebViewContainer: UIViewRepresentable {
         }
 
         function postStreamDetected(url, headers, isFallbackHLS, isVR, reason) {
-            if (!url || url.indexOf('http') !== 0 || isDRMProtectedURL(url)) {
+            if (!url || url.indexOf('http') !== 0 || isDRMProtectedURL(url) || drmBlockedURLs[url]) {
                 return;
             }
 
@@ -522,6 +550,9 @@ struct WKWebViewContainer: UIViewRepresentable {
 
             // Leave normal 2D and FairPlay/EME videos untouched in WebKit's native player.
             if (isDRM || !isVR) {
+                if (isDRM) {
+                    markCurrentStreamAsDRM(reason || 'fullscreenDRM', streamInfo.url);
+                }
                 debugLog('fullscreenNotIntercepted', {
                     reason: reason,
                     url: sanitizeURLForLog(streamInfo.url),
@@ -570,6 +601,7 @@ struct WKWebViewContainer: UIViewRepresentable {
                     url: sanitizeURLForLog(streamInfo.url),
                     hasMediaKeys: !!(video && video.mediaKeys)
                 });
+                markCurrentStreamAsDRM(reason || 'videoDRM', streamInfo.url);
                 return;
             }
             if (isUnsupportedNativeVideoURL(streamInfo.url)) {
@@ -790,14 +822,15 @@ extension WKWebViewContainer {
 
         func userContentController(_: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.name == WKWebViewContainer.videoBridgeMessageName,
-                  message.webView === viewModel.attachedWebView,
+                  let sourceWebView = message.webView,
+                  sourceWebView === viewModel.attachedWebView || sourceWebView === viewModel.popupWebView,
                   let payload = message.body as? [String: Any]
             else {
                 return
             }
 
-            Task { @MainActor [viewModel] in
-                await viewModel.handleInterceptedVideoPayload(payload)
+            Task { @MainActor [viewModel, sourceWebView] in
+                await viewModel.handleInterceptedVideoPayload(payload, from: sourceWebView)
             }
         }
 

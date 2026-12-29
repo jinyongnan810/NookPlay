@@ -204,9 +204,30 @@ struct WebBrowserView: View {
                         viewModel.dismissPopup()
                     }
                 }
+
+                if viewModel.popupDetectedMediaSource != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        if viewModel.isPopupDetectedMediaVR {
+                            Button("VR 180°", systemImage: "view.3d") {
+                                Task {
+                                    await viewModel.openPopupDetectedStreamInVR()
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                        } else {
+                            Button("Open in Player", systemImage: "play.rectangle") {
+                                Task {
+                                    await viewModel.openPopupDetectedStreamInPlayer()
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .accessibilityHint("Plays the detected video in the native player with custom environments.")
+                        }
+                    }
+                }
             }
         }
-        .frame(minWidth: 480, idealWidth: 560, minHeight: 580, idealHeight: 680)
+        .frame(minWidth: 760, idealWidth: 960, minHeight: 580, idealHeight: 680)
     }
 
     /// Navigates to the previous webpage when available, otherwise returns to the Web entry screen.

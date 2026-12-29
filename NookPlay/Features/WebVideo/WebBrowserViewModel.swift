@@ -62,6 +62,10 @@ final class WebBrowserViewModel {
     private(set) var popupTitle = ""
     /// A user-facing load error shown in the popup sheet, if one occurs.
     private(set) var popupErrorMessage: String?
+    /// The latest stream URL detected inside the popup web view, enabling one-tap native playback.
+    private(set) var popupDetectedMediaSource: AnyPlayableMediaSource?
+    /// Indicates whether `popupDetectedMediaSource` matched stereoscopic VR heuristics.
+    private(set) var isPopupDetectedMediaVR = false
 
     // MARK: Private State
 
@@ -84,6 +88,12 @@ final class WebBrowserViewModel {
     /// KVO observation updating the popup sheet title as OAuth or target pages load.
     @ObservationIgnored
     private var popupTitleObservation: NSKeyValueObservation?
+    /// KVO observation catching SPA URL changes inside the popup so stale detected streams clear.
+    @ObservationIgnored
+    private var popupURLObservation: NSKeyValueObservation?
+    /// The current URL loaded in the popup web view, tracked independently from the main browser.
+    @ObservationIgnored
+    private var popupCurrentURL: URL?
     /// Called when the browser resolves a media URL that can be handed to the native player.
     @ObservationIgnored
     var onNativePlaybackRequested: NativePlaybackRequestHandler?
@@ -230,23 +240,37 @@ final class WebBrowserViewModel {
 
         // Step 2: Store the popup and reset presentation metadata.
         popupWebView = webView
+        popupCurrentURL = webView.url
         popupTitle = webView.title ?? webView.url?.host ?? ""
         popupErrorMessage = nil
+        clearPopupDetectedMedia()
 
-        // Step 3: Observe title updates because OAuth popups often change titles dynamically.
+        // Step 3: Observe title and URL updates because OAuth and SPA popups mutate both dynamically.
         popupTitleObservation = webView.observe(\.title, options: [.new]) { [weak self] webView, _ in
+            Task { @MainActor [weak self, webView] in
+                self?.syncPopupState(from: webView)
+            }
+        }
+        popupURLObservation = webView.observe(\.url, options: [.new]) { [weak self] webView, _ in
             Task { @MainActor [weak self, webView] in
                 self?.syncPopupState(from: webView)
             }
         }
     }
 
-    /// Updates the popup sheet title from the active child web view.
+    /// Updates the popup sheet title and clears stale media detection when the popup navigates.
     ///
     /// - Parameter webView: The popup web view reporting state changes.
     func syncPopupState(from webView: WKWebView) {
         guard webView === popupWebView else {
             return
+        }
+
+        if let url = webView.url, url != popupCurrentURL {
+            if Self.pageKey(for: url) != popupCurrentURL.map(Self.pageKey(for:)) {
+                clearPopupDetectedMedia()
+            }
+            popupCurrentURL = url
         }
 
         if let title = webView.title, !title.isEmpty {
@@ -283,14 +307,17 @@ final class WebBrowserViewModel {
         }
 
         popupTitleObservation = nil
+        popupURLObservation = nil
         if let activePopup = popupWebView {
             activePopup.stopLoading()
             activePopup.uiDelegate = nil
             activePopup.navigationDelegate = nil
         }
         popupWebView = nil
+        popupCurrentURL = nil
         popupTitle = ""
         popupErrorMessage = nil
+        clearPopupDetectedMedia()
     }
 
     // MARK: URL Normalization
@@ -350,31 +377,79 @@ final class WebBrowserViewModel {
 
     /// Opens the latest detected stream directly in 180° SBS VR mode without triggering web fullscreen.
     func openDetectedStreamInVR() async {
-        await openDetectedStream(in: .sideBySide180)
+        await openDetectedStream(in: .sideBySide180, from: webView, mediaSource: detectedMediaSource, isPopup: false)
     }
 
     /// Opens the latest detected flat stream in the native player so custom environments are available.
     func openDetectedStreamInPlayer() async {
-        await openDetectedStream(in: .flat2D)
+        await openDetectedStream(in: .flat2D, from: webView, mediaSource: detectedMediaSource, isPopup: false)
+    }
+
+    /// Opens the latest popup-detected stream directly in 180° SBS VR mode.
+    func openPopupDetectedStreamInVR() async {
+        await openDetectedStream(
+            in: .sideBySide180,
+            from: popupWebView,
+            mediaSource: popupDetectedMediaSource,
+            isPopup: true
+        )
+    }
+
+    /// Opens the latest popup-detected flat stream in the native player.
+    func openPopupDetectedStreamInPlayer() async {
+        await openDetectedStream(
+            in: .flat2D,
+            from: popupWebView,
+            mediaSource: popupDetectedMediaSource,
+            isPopup: true
+        )
     }
 
     /// Suspends web playback and launches the latest detected stream in the requested projection mode.
-    private func openDetectedStream(in projectionMode: StereoProjectionMode) async {
-        guard let webView, let mediaSource = detectedMediaSource else {
+    private func openDetectedStream(
+        in projectionMode: StereoProjectionMode,
+        from targetWebView: WKWebView?,
+        mediaSource: AnyPlayableMediaSource?,
+        isPopup: Bool
+    ) async {
+        guard let targetWebView, let mediaSource else {
             return
         }
 
-        // Capture the live URL right before dismissing the window (covers SPA route updates).
-        syncState(from: webView)
-        await stopWebMediaPresentations(in: webView)
-        onNativePlaybackRequested?(mediaSource, projectionMode)
+        // Capture the live URL right before launching or dismissing so SPA route updates stay accurate.
+        if isPopup {
+            syncPopupState(from: targetWebView)
+            await dismissPopupAndPresentPlayer(for: mediaSource, projectionMode: projectionMode, from: targetWebView)
+        } else {
+            syncState(from: targetWebView)
+            await stopWebMediaPresentations(in: targetWebView)
+            onNativePlaybackRequested?(mediaSource, projectionMode)
+        }
     }
 
     /// Attempts to route an intercepted browser video into the app's native player flow.
     ///
-    /// - Parameter payload: The JavaScript message body emitted by the embedded web page.
-    func handleInterceptedVideoPayload(_ payload: [String: Any]) async {
-        guard let webView else {
+    /// - Parameters:
+    ///   - payload: The JavaScript message body emitted by the embedded web page.
+    ///   - sourceWebView: The web view that posted the message; defaults to the main browser web view.
+    func handleInterceptedVideoPayload(_ payload: [String: Any], from sourceWebView: WKWebView? = nil) async {
+        // Step 1: Identify whether the event originated from the main browser or the active popup.
+        let targetWebView: WKWebView
+        let isPopup: Bool
+        if let sourceWebView {
+            if sourceWebView === webView {
+                targetWebView = sourceWebView
+                isPopup = false
+            } else if sourceWebView === popupWebView {
+                targetWebView = sourceWebView
+                isPopup = true
+            } else {
+                return
+            }
+        } else if let webView {
+            targetWebView = webView
+            isPopup = false
+        } else {
             return
         }
 
@@ -383,24 +458,48 @@ final class WebBrowserViewModel {
             #if DEBUG
                 let message = payload["message"] as? String ?? "event"
                 let details = payload["details"] as? [String: Any] ?? [:]
-                print("=== WEB VIDEO DEBUG ===", message, details)
+                let prefix = isPopup ? "=== WEB VIDEO POPUP DEBUG ===" : "=== WEB VIDEO DEBUG ==="
+                print(prefix, message, details)
             #endif
             return
         }
 
-        // Step 1: Sync the current URL (including SPA page URL) and ignore DRM or unsupported streams.
-        syncState(from: webView)
+        if eventType == "drmDetected" {
+            #if DEBUG
+                let prefix = isPopup ? "=== WEB VIDEO POPUP DEBUG ===" : "=== WEB VIDEO DEBUG ==="
+                print(prefix, "drmDetectedClear", payload["reason"] ?? "unknown")
+            #endif
+            if isPopup {
+                clearPopupDetectedMedia()
+            } else {
+                clearMainDetectedMedia()
+            }
+            return
+        }
+
+        // Step 2: Sync the source web view URL (including SPA routes) and ignore DRM or unsupported streams.
         let rawPageURL = payload["pageURL"] as? String
         let payloadPageURL = rawPageURL.flatMap(URL.init(string:))
-        if let payloadPageURL, payloadPageURL != currentURL {
-            if Self.pageKey(for: payloadPageURL) != currentURL.map(Self.pageKey(for:)) {
-                detectedMediaSource = nil
-                isDetectedMediaVR = false
-                lastInterceptedStreamURL = nil
-                lastInterceptedAt = nil
+        if isPopup {
+            syncPopupState(from: targetWebView)
+            if let payloadPageURL, payloadPageURL != popupCurrentURL {
+                if Self.pageKey(for: payloadPageURL) != popupCurrentURL.map(Self.pageKey(for:)) {
+                    clearPopupDetectedMedia()
+                }
+                popupCurrentURL = payloadPageURL
             }
-            currentURL = payloadPageURL
-            onURLChanged?(payloadPageURL)
+        } else {
+            syncState(from: targetWebView)
+            if let payloadPageURL, payloadPageURL != currentURL {
+                if Self.pageKey(for: payloadPageURL) != currentURL.map(Self.pageKey(for:)) {
+                    detectedMediaSource = nil
+                    isDetectedMediaVR = false
+                    lastInterceptedStreamURL = nil
+                    lastInterceptedAt = nil
+                }
+                currentURL = payloadPageURL
+                onURLChanged?(payloadPageURL)
+            }
         }
 
         guard let rawStreamURL = payload["streamURL"] as? String,
@@ -412,7 +511,8 @@ final class WebBrowserViewModel {
                 let skippedDisplay = (payload["streamURL"] as? String)
                     .flatMap(URL.init(string:))
                     .map(Self.redactedURLString) ?? "nil"
-                print("=== WEB VIDEO DEBUG === swiftSkippedStream", skippedDisplay)
+                let prefix = isPopup ? "=== WEB VIDEO POPUP DEBUG ===" : "=== WEB VIDEO DEBUG ==="
+                print(prefix, "swiftSkippedStream", skippedDisplay)
             #endif
             return
         }
@@ -427,36 +527,55 @@ final class WebBrowserViewModel {
             return
         }
 
-        let requestHeaders = await makeRequestHeaders(from: payload, webView: webView)
-        guard let mediaSource = makePlayableMediaSource(from: payload, requestHeaders: requestHeaders) else {
+        let requestHeaders = await makeRequestHeaders(from: payload, webView: targetWebView)
+        guard let mediaSource = makePlayableMediaSource(
+            from: payload,
+            requestHeaders: requestHeaders,
+            fallbackPageURL: isPopup ? popupCurrentURL : currentURL,
+            fallbackPageTitle: isPopup ? popupTitle : pageTitle
+        ) else {
             return
         }
 
-        // Step 2: Cache the latest playable source without letting a flat preview overwrite a VR stream.
-        if !isDetectedMediaVR || isVRStream {
-            detectedMediaSource = mediaSource
-            isDetectedMediaVR = isVRStream
+        // Step 3: Cache the latest playable source without letting a flat preview overwrite a VR stream.
+        if isPopup {
+            if !isPopupDetectedMediaVR || isVRStream {
+                popupDetectedMediaSource = mediaSource
+                isPopupDetectedMediaVR = isVRStream
+            }
+        } else {
+            if !isDetectedMediaVR || isVRStream {
+                detectedMediaSource = mediaSource
+                isDetectedMediaVR = isVRStream
+            }
         }
         if isStreamDetectedEvent {
             return
         }
 
-        // Step 3: Debounce duplicate events emitted by a single fullscreen gesture while still
+        // Step 4: Debounce duplicate events emitted by a single fullscreen gesture while still
         // allowing the user to reopen the same stream after closing the native player.
         let now = Date()
-        if mediaSource.streamURL == lastInterceptedStreamURL,
-           let lastInterceptedAt,
-           now.timeIntervalSince(lastInterceptedAt) < Self.interceptionDebounceInterval
+        let lastURL = isPopup ? lastPopupInterceptedStreamURL : lastInterceptedStreamURL
+        let lastTimestamp = isPopup ? lastPopupInterceptedAt : lastInterceptedAt
+        if mediaSource.streamURL == lastURL,
+           let lastTimestamp,
+           now.timeIntervalSince(lastTimestamp) < Self.interceptionDebounceInterval
         {
             return
         }
 
-        lastInterceptedStreamURL = mediaSource.streamURL
-        lastInterceptedAt = now
+        if isPopup {
+            lastPopupInterceptedStreamURL = mediaSource.streamURL
+            lastPopupInterceptedAt = now
+        } else {
+            lastInterceptedStreamURL = mediaSource.streamURL
+            lastInterceptedAt = now
+        }
 
         #if DEBUG
             print(
-                "=== WEB VIDEO INTERCEPT === reason:",
+                isPopup ? "=== WEB VIDEO POPUP INTERCEPT === reason:" : "=== WEB VIDEO INTERCEPT === reason:",
                 payload["reason"] ?? "unknown",
                 "isFallbackHLS:",
                 payload["isFallbackHLS"] ?? false,
@@ -467,10 +586,14 @@ final class WebBrowserViewModel {
             )
         #endif
 
-        // Step 4: Stop and suspend the webpage's own media session, and aggressively dismiss
-        // any fullscreen player WebKit started during the transition.
-        await stopWebMediaPresentations(in: webView)
-        onNativePlaybackRequested?(mediaSource, .flat2D)
+        // Step 5: Stop and suspend the webpage's own media session, and dismiss the popup sheet
+        // when handing off from a popup so the ancestor `fullScreenCover` can present cleanly.
+        if isPopup {
+            await dismissPopupAndPresentPlayer(for: mediaSource, projectionMode: .flat2D, from: targetWebView)
+        } else {
+            await stopWebMediaPresentations(in: targetWebView)
+            onNativePlaybackRequested?(mediaSource, .flat2D)
+        }
     }
 
     /// Resumes suspended web media playback after the native player closes.
@@ -487,12 +610,53 @@ final class WebBrowserViewModel {
 
     /// Minimum interval before the same intercepted stream URL can reopen the native player.
     private static let interceptionDebounceInterval: TimeInterval = 1.5
-    /// The most recent media URL handed to the native player.
+    /// Delay allowing the popup sheet dismissal animation to settle before presenting the player cover.
+    private static let popupDismissTransitionDelayMilliseconds = 350
+    /// The most recent media URL handed to the native player from the main browser.
     private var lastInterceptedStreamURL: URL?
     /// Timestamp when `lastInterceptedStreamURL` was last forwarded.
     private var lastInterceptedAt: Date?
+    /// The most recent media URL handed to the native player from a popup web view.
+    private var lastPopupInterceptedStreamURL: URL?
+    /// Timestamp when `lastPopupInterceptedStreamURL` was last forwarded.
+    private var lastPopupInterceptedAt: Date?
     /// Tracks whether `setAllMediaPlaybackSuspended(true)` was called so resume stays paired.
     private var isWebMediaSuspended = false
+
+    /// Clears cached stream detection and interception debounce state for the main browser web view.
+    private func clearMainDetectedMedia() {
+        detectedMediaSource = nil
+        isDetectedMediaVR = false
+        lastInterceptedStreamURL = nil
+        lastInterceptedAt = nil
+    }
+
+    /// Clears cached stream detection and interception debounce state for the popup web view.
+    private func clearPopupDetectedMedia() {
+        popupDetectedMediaSource = nil
+        isPopupDetectedMediaVR = false
+        lastPopupInterceptedStreamURL = nil
+        lastPopupInterceptedAt = nil
+    }
+
+    /// Stops popup playback, dismisses the popup sheet, and then presents the native player cover.
+    private func dismissPopupAndPresentPlayer(
+        for mediaSource: AnyPlayableMediaSource,
+        projectionMode: StereoProjectionMode,
+        from popup: WKWebView
+    ) async {
+        // Step 1: Suspend, pause, and close any fullscreen media started inside the popup.
+        await popup.setAllMediaPlaybackSuspended(true)
+        await popup.pauseAllMediaPlayback()
+        await popup.closeAllMediaPresentations()
+
+        // Step 2: Dismiss the sheet before `ContentView` presents its `fullScreenCover`.
+        dismissPopup(for: popup)
+        try? await Task.sleep(for: .milliseconds(Self.popupDismissTransitionDelayMilliseconds))
+
+        // Step 3: Present the native player with the captured media source and projection mode.
+        onNativePlaybackRequested?(mediaSource, projectionMode)
+    }
 
     /// Pauses, suspends, and closes WebKit media presentations including late `<video>` fullscreen transitions.
     private func stopWebMediaPresentations(in webView: WKWebView) async {
@@ -689,7 +853,9 @@ final class WebBrowserViewModel {
     /// centralizes the validation and URL filtering needed before anything reaches `AVPlayer`.
     private func makePlayableMediaSource(
         from payload: [String: Any],
-        requestHeaders: [String: String]
+        requestHeaders: [String: String],
+        fallbackPageURL: URL?,
+        fallbackPageTitle: String
     ) -> AnyPlayableMediaSource? {
         guard let rawStreamURL = payload["streamURL"] as? String,
               let streamURL = URL(string: rawStreamURL),
@@ -702,9 +868,9 @@ final class WebBrowserViewModel {
         let resolvedPageURL: URL? = if let rawPageURL = payload["pageURL"] as? String {
             URL(string: rawPageURL)
         } else {
-            currentURL
+            fallbackPageURL
         }
-        let resolvedPageTitle = payload["pageTitle"] as? String ?? pageTitle
+        let resolvedPageTitle = payload["pageTitle"] as? String ?? fallbackPageTitle
 
         guard let media = WebPlayableMedia(
             streamURL: streamURL,
