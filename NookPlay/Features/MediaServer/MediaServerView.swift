@@ -18,6 +18,10 @@ struct MediaServerView: View {
 
     /// The discovery state and results shown on this screen.
     @State private var viewModel: MediaServerViewModel
+    /// Controls presentation of the direct HTTP stream URL sheet.
+    @State private var isDirectURLSheetPresented = false
+    /// Deferred stream source presented after the URL sheet finishes dismissing.
+    @State private var pendingDirectSource: AnyPlayableMediaSource?
 
     // MARK: Initialization
 
@@ -59,7 +63,15 @@ struct MediaServerView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
+                directURLToolbarButton
+            }
+            ToolbarItem(placement: .primaryAction) {
                 scanToolbarButton
+            }
+        }
+        .sheet(isPresented: $isDirectURLSheetPresented, onDismiss: presentPendingDirectSource) {
+            DirectStreamURLSheet { source in
+                pendingDirectSource = source
             }
         }
         .refreshable {
@@ -81,6 +93,24 @@ struct MediaServerView: View {
     }
 
     // MARK: Sections
+
+    /// Launches the queued direct stream source once the URL sheet has dismissed cleanly.
+    private func presentPendingDirectSource() {
+        guard let source = pendingDirectSource else {
+            return
+        }
+        pendingDirectSource = nil
+        appModel.presentMKVPlayer(for: source)
+    }
+
+    /// The compact toolbar button to open a direct HTTP stream or disc URL.
+    private var directURLToolbarButton: some View {
+        Button {
+            isDirectURLSheetPresented = true
+        } label: {
+            Label("Open URL", systemImage: "link.badge.plus")
+        }
+    }
 
     /// The compact toolbar button to manually re-scan or show scan progress.
     private var scanToolbarButton: some View {
@@ -186,6 +216,132 @@ private struct MediaServerRow: View {
         }
 
         return parts.isEmpty ? nil : parts.joined(separator: " • ")
+    }
+}
+
+// MARK: - DirectStreamURLSheet
+
+/// Prompts for a direct HTTP/HTTPS stream URL and routes it through `AetherEngine`.
+private struct DirectStreamURLSheet: View {
+    // MARK: Environment
+
+    /// Dismiss action for closing the sheet after cancel or launch.
+    @Environment(\.dismiss) private var dismiss
+
+    // MARK: Persisted Input
+
+    /// Last entered direct stream URL persisted across launches for quick re-testing.
+    @AppStorage("directStreamLastURL") private var urlString = ""
+    /// Whether to mark the stream as live (disables seeking and resume persistence).
+    @AppStorage("directStreamIsLive") private var isLiveStream = true
+
+    // MARK: Local State
+
+    /// Validation feedback shown when the entered URL is empty or unsupported.
+    @State private var validationError: String?
+
+    // MARK: Callback
+
+    /// Invoked with the constructed media source when the user starts playback.
+    let onPlay: (AnyPlayableMediaSource) -> Void
+
+    // MARK: Body
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack(spacing: 8) {
+                        TextField("http://192.168.1.10:51000/stream/title0.ts", text: $urlString)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.go)
+                            .onSubmit(submit)
+
+                        if !urlString.isEmpty {
+                            Button {
+                                urlString = ""
+                                validationError = nil
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Clear URL")
+                        }
+                    }
+
+                    if let validationError {
+                        Text(validationError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                } header: {
+                    Text("Stream URL")
+                } footer: {
+                    Text("Enter an HTTP or HTTPS URL served by your Mac (for example, a live decrypted disc stream, .mkv, or .iso).")
+                }
+
+                Section {
+                    Toggle("Live stream", isOn: $isLiveStream)
+                } footer: {
+                    Text("Keep enabled for live decrypted streams (disables seeking and resume saving). Turn off for seekable .mkv or .iso URLs.")
+                }
+            }
+            .navigationTitle("Open Stream URL")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Play", action: submit)
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+        }
+    }
+
+    // MARK: Validation & Launch
+
+    /// Validates the entered URL, builds an `AnyPlayableMediaSource`, and starts playback.
+    private func submit() {
+        // Step 1: Trim whitespace and verify an HTTP(S) URL with a non-empty host.
+        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host,
+              !host.isEmpty
+        else {
+            validationError = "Please enter a valid http:// or https:// URL."
+            return
+        }
+
+        // Step 2: Derive a readable display title from the URL path or host.
+        let lastComponent = url.lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = (lastComponent.isEmpty || lastComponent == "/") ? host : lastComponent
+
+        // Step 3: Build the source and dismiss before presenting the player cover.
+        let source = AnyPlayableMediaSource(
+            playbackID: PlaybackItemID(
+                sourceType: .dlna,
+                rawID: "direct::\(url.absoluteString)"
+            ),
+            title: title,
+            subtitle: host,
+            streamURL: url,
+            accessSession: nil,
+            playbackLifetime: nil,
+            isLiveStream: isLiveStream
+        )
+
+        validationError = nil
+        dismiss()
+        onPlay(source)
     }
 }
 

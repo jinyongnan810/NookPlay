@@ -43,6 +43,8 @@ struct AnyPlayableMediaSource: PlayableMediaSource {
     let playbackLifetime: PlaybackLifetimeResource?
     /// Optional HTTP headers forwarded when creating `AVURLAsset` for authenticated streams.
     let requestHeaders: [String: String]?
+    /// Whether the source should be treated as a live non-seekable stream by `AetherEngine`.
+    let isLiveStream: Bool
 
     /// Creates a type-erased playable media source.
     init(
@@ -52,7 +54,8 @@ struct AnyPlayableMediaSource: PlayableMediaSource {
         streamURL: URL,
         accessSession: SecurityScopedAccess?,
         playbackLifetime: PlaybackLifetimeResource?,
-        requestHeaders: [String: String]? = nil
+        requestHeaders: [String: String]? = nil,
+        isLiveStream: Bool = false
     ) {
         self.playbackID = playbackID
         self.title = title
@@ -61,6 +64,7 @@ struct AnyPlayableMediaSource: PlayableMediaSource {
         self.accessSession = accessSession
         self.playbackLifetime = playbackLifetime
         self.requestHeaders = requestHeaders
+        self.isLiveStream = isLiveStream
     }
 }
 

@@ -394,6 +394,7 @@ final class MKVPlayerViewModel: Identifiable {
             // exact single-selection state and codec/channel formats (AVKit's loopback menu marks
             // all untagged tracks checked and mislabels them with the device locale).
             var options = LoadOptions()
+            options.isLive = mediaSource.isLiveStream
             options.prepareNativeSubtitles = true
             options.eagerNativeSubtitleReaders = true
             options.nativeAudioTrackMenu = false
@@ -1090,6 +1091,10 @@ final class MKVPlayerViewModel: Identifiable {
 
     /// Loads any saved resume position, clearing entries close to the end of the video.
     private func resolveResumePosition() async -> Double? {
+        guard !mediaSource.isLiveStream else {
+            return nil
+        }
+
         guard let entry = await progressStore.loadResumeEntry(for: mediaSource.playbackID),
               entry.lastPositionSeconds > 0
         else {
@@ -1109,7 +1114,7 @@ final class MKVPlayerViewModel: Identifiable {
 
     /// Saves the current MKV playback position using the shared resume store.
     private func saveProgress(time: Double, totalDuration: Double, force: Bool) async {
-        guard time.isFinite, time > 0 else {
+        guard !mediaSource.isLiveStream, time.isFinite, time > 0 else {
             return
         }
 
