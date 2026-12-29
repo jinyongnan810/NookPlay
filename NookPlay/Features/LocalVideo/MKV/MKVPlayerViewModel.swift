@@ -170,6 +170,9 @@ final class MKVPlayerViewModel: Identifiable {
     /// Persistence store reused with standard playback so resume history stays unified.
     @ObservationIgnored
     private let progressStore: PlaybackProgressStore
+    /// Persistence store remembering global subtitle default-on and per-video track choices.
+    @ObservationIgnored
+    private let trackPreferencesStore: MKVTrackPreferencesStore
     /// Combine subscriptions mirroring `AetherEngine` publishers into `@Observable` properties.
     @ObservationIgnored
     private var cancellables: Set<AnyCancellable> = []
@@ -188,6 +191,10 @@ final class MKVPlayerViewModel: Identifiable {
     private var lastSavedProgressTime: Double = 0
     /// Prevents duplicate `load(url:)` calls when SwiftUI re-evaluates `.task`.
     private var hasStartedLoading = false
+    /// Marks when initial `engine.load(...)` finished so subsequent track changes are persisted.
+    private var hasCompletedInitialLoad = false
+    /// Tracks whether subtitles should be enabled automatically once the session loads.
+    private var shouldAutoEnableSubtitles = false
     /// Prevents duplicate teardown after the session has already stopped.
     private var hasStopped = false
 
@@ -196,10 +203,12 @@ final class MKVPlayerViewModel: Identifiable {
     /// Creates a new MKV playback session for the given media source.
     init(
         mediaSource: AnyPlayableMediaSource,
-        progressStore: PlaybackProgressStore = PlaybackProgressStore()
+        progressStore: PlaybackProgressStore = PlaybackProgressStore(),
+        trackPreferencesStore: MKVTrackPreferencesStore = MKVTrackPreferencesStore()
     ) {
         self.mediaSource = mediaSource
         self.progressStore = progressStore
+        self.trackPreferencesStore = trackPreferencesStore
     }
 
     // MARK: Lifecycle
@@ -216,13 +225,26 @@ final class MKVPlayerViewModel: Identifiable {
         return created
     }
 
-    /// Prepares the shared `AetherEngine`, restores resume progress, and starts MKV playback.
+    /// Returns preferred subtitle language tags derived from the user's system locales.
+    private static var defaultSubtitleLanguages: [String] {
+        var tags: [String] = []
+        for identifier in Locale.preferredLanguages {
+            let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, !tags.contains(trimmed) {
+                tags.append(trimmed)
+            }
+        }
+        return tags.isEmpty ? ["en"] : tags
+    }
+
+    /// Prepares the shared `AetherEngine`, restores resume and track preferences, and starts playback.
     func prepare() async {
         // Step 1: Avoid restarting playback if SwiftUI re-runs `.task` on an active session.
         guard !hasStartedLoading else {
             return
         }
         hasStartedLoading = true
+        hasCompletedInitialLoad = false
         hasStopped = false
         isPreparing = true
         errorMessage = nil
@@ -237,15 +259,27 @@ final class MKVPlayerViewModel: Identifiable {
             self.engine = engine
             bindEngine(engine)
 
-            // Step 3: Load any saved resume timestamp (clearing entries near completion).
+            // Step 3: Load saved resume position and per-video/global track preferences.
             let resumeSeconds = await resolveResumePosition()
             lastSavedProgressTime = resumeSeconds ?? 0
+            let savedPreference = await trackPreferencesStore.loadPreference(for: mediaSource.playbackID)
+            let globalSubtitlesDefault = await trackPreferencesStore.isSubtitlesEnabledByDefault()
+            let wantsSubtitlesOn = savedPreference?.subtitlesEnabled ?? globalSubtitlesDefault
+            shouldAutoEnableSubtitles = wantsSubtitlesOn
 
-            // Step 4: Enable native audio menu + WebVTT/OCR subtitle renditions for `.loopback`
-            // (`AVPlayer`/Nook) and forward any HTTP request headers.
+            // Step 4: Configure native audio menu, WebVTT/OCR subtitles, and saved track defaults.
             var options = LoadOptions()
             options.prepareNativeSubtitles = true
             options.nativeAudioTrackMenu = true
+            if wantsSubtitlesOn {
+                if let savedSubtitleID = savedPreference?.subtitleTrackID {
+                    options.initialSubtitleTrackID = savedSubtitleID
+                } else {
+                    let preferredLanguages = Self.defaultSubtitleLanguages
+                    options.preferredSubtitleLanguages = preferredLanguages
+                    options.nativeSubtitlePreferredLanguages = preferredLanguages
+                }
+            }
             if let headers = mediaSource.requestHeaders, !headers.isEmpty {
                 options.httpHeaders = headers
             }
@@ -253,15 +287,44 @@ final class MKVPlayerViewModel: Identifiable {
             try await engine.load(
                 url: mediaSource.streamURL,
                 startPosition: resumeSeconds,
-                options: options
+                options: options,
+                audioSourceStreamIndex: savedPreference?.audioTrackID.map(Int32.init)
             )
 
-            // Step 5: Refresh aspect ratio once FFmpeg probing completes.
+            // Step 5: Finalize default subtitle activation (including untagged tracks & native rendering).
+            applyInitialSubtitleSelectionIfNeeded(on: engine, wantsSubtitlesOn: wantsSubtitlesOn)
+            hasCompletedInitialLoad = true
+
+            // Step 6: Refresh aspect ratio once FFmpeg probing completes.
             updateAspectRatio(from: engine)
         } catch is CancellationError {
             // A newer load superseded this one; leave error state untouched.
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Ensures the desired initial subtitle track is active and rendered natively on `.loopback`.
+    private func applyInitialSubtitleSelectionIfNeeded(on engine: AetherEngine, wantsSubtitlesOn: Bool) {
+        guard wantsSubtitlesOn else {
+            return
+        }
+
+        // If no track matched `preferredSubtitleLanguages` or saved ID (e.g. untagged track),
+        // fall back to the container default or first available subtitle track.
+        if engine.activeSubtitleTrackIndex == nil,
+           let fallbackTrack = engine.subtitleTracks.first(where: \.isDefault) ?? engine.subtitleTracks.first
+        {
+            engine.selectSubtitleTrack(index: fallbackTrack.id)
+        }
+
+        // On `.loopback`, turn native rendering on so subtitles display immediately in AVKit & Nook.
+        if engine.activeSubtitleTrackIndex != nil,
+           usesNativeAVPlayer,
+           engine.nativeSubtitleRenditionsServed
+        {
+            didEnableNativeSubtitleFromAVKit = true
+            engine.setNativeSubtitleRendering(true)
         }
     }
 
@@ -354,27 +417,40 @@ final class MKVPlayerViewModel: Identifiable {
         seek(to: currentTime + deltaSeconds)
     }
 
-    /// Switches the active audio track by FFmpeg stream ID.
+    /// Switches the active audio track by FFmpeg stream ID and persists it for this video.
     func selectAudioTrack(index: Int) {
         engine?.selectAudioTrack(index: index)
+        let itemID = mediaSource.playbackID
+        Task {
+            await trackPreferencesStore.saveAudioTrackID(index, for: itemID)
+        }
     }
 
-    /// Switches the active subtitle track, or disables subtitles when `index` is `nil`.
+    /// Switches the active subtitle track, persisting both per-video choice and global default.
     func selectSubtitleTrack(index: Int?) {
         guard let engine else {
             return
         }
 
+        let itemID = mediaSource.playbackID
         if let index {
+            shouldAutoEnableSubtitles = true
             engine.selectSubtitleTrack(index: index)
-            if usesNativeAVPlayer, nativeSubtitleRenditionsServed {
+            if usesNativeAVPlayer, engine.nativeSubtitleRenditionsServed {
                 didEnableNativeSubtitleFromAVKit = true
                 engine.setNativeSubtitleRendering(true)
             }
+            Task {
+                await trackPreferencesStore.saveSubtitleSelection(trackID: index, enabled: true, for: itemID)
+            }
         } else {
+            shouldAutoEnableSubtitles = false
             didEnableNativeSubtitleFromAVKit = false
             engine.setNativeSubtitleRendering(false)
             engine.clearSubtitle()
+            Task {
+                await trackPreferencesStore.saveSubtitleSelection(trackID: nil, enabled: false, for: itemID)
+            }
         }
     }
 
@@ -438,7 +514,19 @@ final class MKVPlayerViewModel: Identifiable {
 
         engine.$nativeSubtitleRenditionsServed
             .sink { [weak self] served in
-                self?.nativeSubtitleRenditionsServed = served
+                guard let self else {
+                    return
+                }
+                nativeSubtitleRenditionsServed = served
+                if served,
+                   hasCompletedInitialLoad,
+                   shouldAutoEnableSubtitles,
+                   engine.activeSubtitleTrackIndex != nil,
+                   !didEnableNativeSubtitleFromAVKit
+                {
+                    didEnableNativeSubtitleFromAVKit = true
+                    engine.setNativeSubtitleRendering(true)
+                }
             }
             .store(in: &cancellables)
 
@@ -487,7 +575,19 @@ final class MKVPlayerViewModel: Identifiable {
 
         engine.$activeAudioTrackIndex
             .sink { [weak self] index in
-                self?.activeAudioTrackIndex = index
+                guard let self else {
+                    return
+                }
+                let previousIndex = activeAudioTrackIndex
+                activeAudioTrackIndex = index
+
+                // Persist user-initiated audio switches made from AVKit's built-in audio menu.
+                if hasCompletedInitialLoad, let index, index != previousIndex {
+                    let itemID = mediaSource.playbackID
+                    Task {
+                        await self.trackPreferencesStore.saveAudioTrackID(index, for: itemID)
+                    }
+                }
             }
             .store(in: &cancellables)
 
@@ -580,8 +680,13 @@ final class MKVPlayerViewModel: Identifiable {
             }
 
             didEnableNativeSubtitleFromAVKit = false
+            shouldAutoEnableSubtitles = false
             engine.setNativeSubtitleRendering(false)
             engine.clearSubtitle()
+            let itemID = mediaSource.playbackID
+            Task {
+                await self.trackPreferencesStore.saveSubtitleSelection(trackID: nil, enabled: false, for: itemID)
+            }
         }
     }
 
@@ -605,11 +710,15 @@ final class MKVPlayerViewModel: Identifiable {
             return
         }
 
-        // Step 2: Select the track and turn native rendering on so AVKit keeps the selection active
-        // and renders WebVTT text (or Vision-OCR bitmap cues) inside both the window and Nook.
+        // Step 2: Select the track, enable native rendering, and remember both per-video and global state.
+        shouldAutoEnableSubtitles = true
         didEnableNativeSubtitleFromAVKit = true
         engine.selectSubtitleTrack(index: resolvedTrackID)
         engine.setNativeSubtitleRendering(true)
+        let itemID = mediaSource.playbackID
+        Task {
+            await trackPreferencesStore.saveSubtitleSelection(trackID: resolvedTrackID, enabled: true, for: itemID)
+        }
     }
 
     /// Watches `AVPlayerItem.presentationSize` on native loopback routes for exact aspect ratios.
