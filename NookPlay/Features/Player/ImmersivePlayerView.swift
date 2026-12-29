@@ -351,7 +351,7 @@ struct ImmersivePlayerView: View {
 
     // MARK: Subviews
 
-    /// Software-decoded MKV video surface mounted at `Video_Dock`'s position inside Nook.
+    /// Software-decoded MKV video surface and subtitle overlay mounted at `Video_Dock`'s position inside Nook.
     @ViewBuilder
     private var softwareMKVTheaterScreen: some View {
         if let mkvViewModel = appModel.activeMKVViewModel,
@@ -360,13 +360,20 @@ struct ImmersivePlayerView: View {
         {
             let aspect = max(mkvViewModel.videoAspectRatio, 0.1)
             let screenHeightPoints = Self.softwareScreenBaseWidthPoints / aspect
-            AetherPlayerSurface(engine: engine)
-                .frame(width: Self.softwareScreenBaseWidthPoints, height: screenHeightPoints)
-                .background(Color.black)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    toggleControlsVisibility()
-                }
+            ZStack {
+                AetherPlayerSurface(engine: engine)
+
+                MKVSubtitleOverlayView(
+                    cues: mkvViewModel.activeSubtitleCues,
+                    containerWidth: Self.softwareScreenBaseWidthPoints
+                )
+            }
+            .frame(width: Self.softwareScreenBaseWidthPoints, height: screenHeightPoints)
+            .background(Color.black)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                toggleControlsVisibility()
+            }
         }
     }
 
@@ -442,6 +449,67 @@ struct ImmersivePlayerView: View {
                     .disabled(mkvViewModel.duration <= 0)
                     .frame(maxWidth: .infinity)
 
+                    if mkvViewModel.audioTracks.count > 1 {
+                        Menu {
+                            ForEach(mkvViewModel.audioTracks) { track in
+                                Button {
+                                    mkvViewModel.selectAudioTrack(index: track.id)
+                                    scheduleControlsAutoHide()
+                                } label: {
+                                    if mkvViewModel.activeAudioTrackIndex == track.id {
+                                        Label(MKVPlayerViewModel.trackLabel(track), systemImage: "checkmark")
+                                    } else {
+                                        Text(MKVPlayerViewModel.trackLabel(track))
+                                    }
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "waveform")
+                                .font(.title3.weight(.medium))
+                                .frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(.borderless)
+                        .buttonBorderShape(.circle)
+                        .background(.white.opacity(0.10), in: Circle())
+                        .accessibilityLabel("Audio tracks")
+                    }
+
+                    if !mkvViewModel.subtitleTracks.isEmpty {
+                        Menu {
+                            Button {
+                                mkvViewModel.selectSubtitleTrack(index: nil)
+                                scheduleControlsAutoHide()
+                            } label: {
+                                if mkvViewModel.activeSubtitleTrackIndex == nil {
+                                    Label("Off", systemImage: "checkmark")
+                                } else {
+                                    Text("Off")
+                                }
+                            }
+
+                            ForEach(mkvViewModel.subtitleTracks) { track in
+                                Button {
+                                    mkvViewModel.selectSubtitleTrack(index: track.id)
+                                    scheduleControlsAutoHide()
+                                } label: {
+                                    if mkvViewModel.activeSubtitleTrackIndex == track.id {
+                                        Label(MKVPlayerViewModel.trackLabel(track), systemImage: "checkmark")
+                                    } else {
+                                        Text(MKVPlayerViewModel.trackLabel(track))
+                                    }
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "captions.bubble")
+                                .font(.title3.weight(.medium))
+                                .frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(.borderless)
+                        .buttonBorderShape(.circle)
+                        .background(mkvViewModel.activeSubtitleTrackIndex != nil ? .white.opacity(0.24) : .white.opacity(0.10), in: Circle())
+                        .accessibilityLabel("Subtitle tracks")
+                    }
+
                     Button {
                         showsSoftwareSeatPanel.toggle()
                         scheduleControlsAutoHide()
@@ -485,7 +553,7 @@ struct ImmersivePlayerView: View {
                 .padding(.vertical, 12)
                 .glassBackgroundEffect(in: Capsule())
             }
-            .frame(width: 900)
+            .frame(width: 1020)
             .foregroundStyle(.white)
             .opacity(areControlsVisible ? 1 : 0)
             .allowsHitTesting(areControlsVisible)

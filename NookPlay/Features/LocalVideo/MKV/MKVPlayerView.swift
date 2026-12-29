@@ -69,14 +69,44 @@ struct MKVPlayerView: View {
             } else if viewModel.projectionMode.isStereoImmersive {
                 stereoActiveOverlay
             } else if let nativePlayer = viewModel.currentAVPlayer, viewModel.usesNativeAVPlayer {
-                SystemVideoPlayer(
-                    player: nativePlayer,
-                    videoGravity: .resizeAspect,
-                    appModel: appModel,
-                    showsSeatControls: appModel.isImmersiveSpacePresented && viewModel.projectionMode == .flat2D,
-                    onWillEndFullScreenPresentation: closePlayer
-                )
-                .ignoresSafeArea()
+                ZStack {
+                    SystemVideoPlayer(
+                        player: nativePlayer,
+                        videoGravity: .resizeAspect,
+                        appModel: appModel,
+                        showsSeatControls: appModel.isImmersiveSpacePresented && viewModel.projectionMode == .flat2D,
+                        onWillEndFullScreenPresentation: closePlayer
+                    )
+                    .ignoresSafeArea()
+
+                    // Show bitmap subtitle overlay (PGS/DVD/DVB) when selected on `.loopback` routes,
+                    // since native WebVTT renditions only carry text tracks.
+                    if viewModel.shouldRenderOverlaySubtitles, !appModel.isImmersiveSpacePresented {
+                        GeometryReader { geometry in
+                            let videoSize = aspectFittedSize(
+                                aspectRatio: viewModel.videoAspectRatio,
+                                in: geometry.size
+                            )
+                            MKVSubtitleOverlayView(
+                                cues: viewModel.activeSubtitleCues,
+                                containerWidth: videoSize.width
+                            )
+                            .frame(width: videoSize.width, height: videoSize.height)
+                            .frame(width: geometry.size.width, height: geometry.size.height)
+                        }
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if !viewModel.nativeSubtitleRenditionsServed,
+                       !viewModel.bitmapSubtitleTracks.isEmpty,
+                       !appModel.isImmersiveSpacePresented
+                    {
+                        bitmapSubtitleMenu
+                            .padding(20)
+                    }
+                }
             } else if viewModel.usesSoftwareSurface, appModel.isImmersiveSpacePresented {
                 // Keep the transitioning window unobtrusive while Nook owns the video and controls.
                 VStack(spacing: 16) {
@@ -193,16 +223,30 @@ struct MKVPlayerView: View {
         .foregroundStyle(.white)
     }
 
-    /// Renders AetherEngine's software-decoded video surface with auto-hiding transport controls.
+    /// Renders AetherEngine's software-decoded video surface with subtitle overlay and auto-hiding controls.
     private func softwareSurfaceView(engine: AetherEngine) -> some View {
         ZStack {
-            AetherPlayerSurface(engine: engine)
-                .aspectRatio(viewModel.videoAspectRatio, contentMode: .fit)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            GeometryReader { geometry in
+                let videoSize = aspectFittedSize(
+                    aspectRatio: viewModel.videoAspectRatio,
+                    in: geometry.size
+                )
+
+                ZStack {
+                    AetherPlayerSurface(engine: engine)
+
+                    MKVSubtitleOverlayView(
+                        cues: viewModel.activeSubtitleCues,
+                        containerWidth: videoSize.width
+                    )
+                }
+                .frame(width: videoSize.width, height: videoSize.height)
+                .frame(width: geometry.size.width, height: geometry.size.height)
                 .contentShape(Rectangle())
                 .onTapGesture {
                     toggleControlsVisibility()
                 }
+            }
 
             VStack {
                 topBar
@@ -217,6 +261,51 @@ struct MKVPlayerView: View {
         .onAppear {
             showControlsAndScheduleAutoHide()
         }
+    }
+
+    /// Computes an aspect-fitted rectangle centered inside `containerSize`.
+    private func aspectFittedSize(aspectRatio: CGFloat, in containerSize: CGSize) -> CGSize {
+        let safeAspect = max(aspectRatio, 0.1)
+        let widthBasedHeight = containerSize.width / safeAspect
+        if widthBasedHeight <= containerSize.height {
+            return CGSize(width: containerSize.width, height: widthBasedHeight)
+        }
+        return CGSize(width: containerSize.height * safeAspect, height: containerSize.height)
+    }
+
+    /// Compact subtitle menu shown on native-loopback MKVs that include PGS/DVD/DVB bitmap subtitles.
+    private var bitmapSubtitleMenu: some View {
+        Menu {
+            Button {
+                viewModel.selectSubtitleTrack(index: nil)
+            } label: {
+                if viewModel.activeSubtitleTrackIndex == nil {
+                    Label("Off", systemImage: "checkmark")
+                } else {
+                    Text("Off")
+                }
+            }
+
+            ForEach(viewModel.bitmapSubtitleTracks) { track in
+                Button {
+                    viewModel.selectSubtitleTrack(index: track.id)
+                } label: {
+                    if viewModel.activeSubtitleTrackIndex == track.id {
+                        Label(MKVPlayerViewModel.trackLabel(track), systemImage: "checkmark")
+                    } else {
+                        Text(MKVPlayerViewModel.trackLabel(track))
+                    }
+                }
+            }
+        } label: {
+            Label("PGS", systemImage: "captions.bubble")
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+        }
+        .buttonStyle(.borderless)
+        .glassBackgroundEffect(in: Capsule())
+        .accessibilityLabel("Bitmap subtitle tracks")
     }
 
     /// Top bar displaying the title, close action, and audio/subtitle track pickers.
@@ -405,15 +494,9 @@ struct MKVPlayerView: View {
         return min(max(raw, 0), upper)
     }
 
-    /// Formats a track label using language, name, and codec fallback.
+    /// Formats a track label using the shared `MKVPlayerViewModel` helper.
     private func trackLabel(_ track: TrackInfo) -> String {
-        if !track.name.isEmpty {
-            return track.name
-        }
-        if let language = track.language, !language.isEmpty {
-            return "\(language.uppercased()) (\(track.codec.uppercased()))"
-        }
-        return track.codec.uppercased()
+        MKVPlayerViewModel.trackLabel(track)
     }
 
     /// Formats a playback timestamp in seconds as `m:ss` or `h:mm:ss`.
