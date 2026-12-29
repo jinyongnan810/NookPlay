@@ -24,8 +24,27 @@ struct SystemVideoPlayer: UIViewControllerRepresentable {
     let appModel: AppModel
     /// Whether the theater position info tab should be shown inside the system panel.
     let showsSeatControls: Bool
+    /// Optional non-interactive SwiftUI overlay hosted inside `AVPlayerViewController.contentOverlayView`.
+    let overlayContent: AnyView?
     /// Called when the system player is about to end fullscreen presentation.
     let onWillEndFullScreenPresentation: (() -> Void)?
+
+    /// Creates a system player wrapper with an optional `contentOverlayView` (defaults to `nil`).
+    init(
+        player: AVPlayer,
+        videoGravity: AVLayerVideoGravity,
+        appModel: AppModel,
+        showsSeatControls: Bool,
+        overlayContent: AnyView? = nil,
+        onWillEndFullScreenPresentation: (() -> Void)? = nil
+    ) {
+        self.player = player
+        self.videoGravity = videoGravity
+        self.appModel = appModel
+        self.showsSeatControls = showsSeatControls
+        self.overlayContent = overlayContent
+        self.onWillEndFullScreenPresentation = onWillEndFullScreenPresentation
+    }
 
     // MARK: UIViewControllerRepresentable
 
@@ -53,13 +72,14 @@ struct SystemVideoPlayer: UIViewControllerRepresentable {
             on: controller,
             showsSeatControls: showsSeatControls
         )
+        context.coordinator.updateOverlayContent(overlayContent, on: controller)
         return controller
     }
 
     /// Updates the underlying system player view controller when SwiftUI state changes.
     ///
     /// - Parameters:
-    ///   - controller: The existing player view controller instance.
+    ///   - controller: The existing player player controller instance.
     ///   - context: The representable context from SwiftUI.
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
         if controller.player !== player {
@@ -74,11 +94,13 @@ struct SystemVideoPlayer: UIViewControllerRepresentable {
             on: controller,
             showsSeatControls: showsSeatControls
         )
+        context.coordinator.updateOverlayContent(overlayContent, on: controller)
     }
 
     /// Detaches the player when `AVPlayerViewController` leaves the hierarchy so AVKit
     /// releases its video surface before a stereo immersive dome takes over.
-    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator _: Coordinator) {
+    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: Coordinator) {
+        coordinator.removeOverlayContent(from: controller)
         controller.customInfoViewControllers = []
         controller.delegate = nil
         controller.player = nil
@@ -97,6 +119,8 @@ extension SystemVideoPlayer {
         private let appModel: AppModel
         /// Lazily created hosting controller reused across SwiftUI updates.
         private var seatControlsController: UIHostingController<TheaterSeatControlsView>?
+        /// Retained hosting controller mounted inside `AVPlayerViewController.contentOverlayView`.
+        private var overlayHostingController: UIHostingController<AnyView>?
 
         /// Creates a coordinator bound to `appModel` and the fullscreen exit callback.
         init(
@@ -126,6 +150,46 @@ extension SystemVideoPlayer {
             } else if !controller.customInfoViewControllers.isEmpty {
                 controller.customInfoViewControllers = []
             }
+        }
+
+        /// Installs, updates, or removes the optional non-interactive overlay inside `contentOverlayView`.
+        func updateOverlayContent(_ overlayContent: AnyView?, on controller: AVPlayerViewController) {
+            guard let overlayContent, let contentOverlayView = controller.contentOverlayView else {
+                removeOverlayContent(from: controller)
+                return
+            }
+
+            if let overlayHostingController {
+                overlayHostingController.rootView = overlayContent
+                if overlayHostingController.view.superview !== contentOverlayView {
+                    attachOverlayView(overlayHostingController.view, to: contentOverlayView)
+                }
+                return
+            }
+
+            let hostingController = UIHostingController(rootView: overlayContent)
+            hostingController.view.backgroundColor = .clear
+            hostingController.view.isUserInteractionEnabled = false
+            hostingController.view.translatesAutoresizingMaskIntoConstraints = false
+            overlayHostingController = hostingController
+            attachOverlayView(hostingController.view, to: contentOverlayView)
+        }
+
+        /// Removes any hosted overlay view from `contentOverlayView`.
+        func removeOverlayContent(from _: AVPlayerViewController) {
+            overlayHostingController?.view.removeFromSuperview()
+            overlayHostingController = nil
+        }
+
+        /// Pins an overlay subview edge-to-edge inside `AVPlayerViewController.contentOverlayView`.
+        private func attachOverlayView(_ overlayView: UIView, to container: UIView) {
+            container.addSubview(overlayView)
+            NSLayoutConstraint.activate([
+                overlayView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                overlayView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                overlayView.topAnchor.constraint(equalTo: container.topAnchor),
+                overlayView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            ])
         }
 
         /// Returns the retained hosting controller wrapping `TheaterSeatControlsView`.

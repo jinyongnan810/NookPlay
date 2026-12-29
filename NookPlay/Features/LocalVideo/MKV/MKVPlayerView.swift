@@ -69,19 +69,10 @@ struct MKVPlayerView: View {
             } else if viewModel.projectionMode.isStereoImmersive {
                 stereoActiveOverlay
             } else if let nativePlayer = viewModel.currentAVPlayer, viewModel.usesNativeAVPlayer {
-                ZStack {
-                    SystemVideoPlayer(
-                        player: nativePlayer,
-                        videoGravity: .resizeAspect,
-                        appModel: appModel,
-                        showsSeatControls: appModel.isImmersiveSpacePresented && viewModel.projectionMode == .flat2D,
-                        onWillEndFullScreenPresentation: closePlayer
-                    )
-                    .ignoresSafeArea()
-
-                    // Show bitmap subtitle overlay (PGS/DVD/DVB) when selected on `.loopback` routes,
-                    // since native WebVTT renditions only carry text tracks.
-                    if viewModel.shouldRenderOverlaySubtitles, !appModel.isImmersiveSpacePresented {
+                // Keep bitmap subtitles inside `AVPlayerViewController.contentOverlayView` in both
+                // windowed and docked Nook modes so they stay locked directly to the video plane.
+                let bitmapOverlay: AnyView? = viewModel.shouldRenderOverlaySubtitles
+                    ? AnyView(
                         GeometryReader { geometry in
                             let videoSize = aspectFittedSize(
                                 aspectRatio: viewModel.videoAspectRatio,
@@ -96,8 +87,18 @@ struct MKVPlayerView: View {
                         }
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
-                    }
-                }
+                    )
+                    : nil
+
+                SystemVideoPlayer(
+                    player: nativePlayer,
+                    videoGravity: .resizeAspect,
+                    appModel: appModel,
+                    showsSeatControls: appModel.isImmersiveSpacePresented && viewModel.projectionMode == .flat2D,
+                    overlayContent: bitmapOverlay,
+                    onWillEndFullScreenPresentation: closePlayer
+                )
+                .ignoresSafeArea()
                 .overlay(alignment: .topTrailing) {
                     if !viewModel.nativeSubtitleRenditionsServed,
                        !viewModel.bitmapSubtitleTracks.isEmpty,

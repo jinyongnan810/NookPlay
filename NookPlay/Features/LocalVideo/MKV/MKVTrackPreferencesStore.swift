@@ -13,6 +13,8 @@ struct MKVTrackPreference: Codable, Equatable, Sendable {
     var audioTrackID: Int?
     /// Last selected FFmpeg subtitle stream ID for this video, if any.
     var subtitleTrackID: Int?
+    /// Last selected subtitle language tag so `.loopback` can mark it `DEFAULT=YES` on reopen.
+    var subtitleLanguage: String?
     /// Explicit per-video subtitle toggle (`nil` defers to the global default-on setting).
     var subtitlesEnabled: Bool?
 }
@@ -86,11 +88,17 @@ actor MKVTrackPreferencesStore {
     }
 
     /// Saves the selected subtitle state for the specified video and updates the global default.
-    func saveSubtitleSelection(trackID: Int?, enabled: Bool, for itemID: PlaybackItemID) {
+    func saveSubtitleSelection(
+        trackID: Int?,
+        language: String? = nil,
+        enabled: Bool,
+        for itemID: PlaybackItemID
+    ) {
         var all = loadAllPreferences()
         var preference = all[itemID.storageKey] ?? MKVTrackPreference()
         preference.subtitlesEnabled = enabled
         preference.subtitleTrackID = enabled ? trackID : nil
+        preference.subtitleLanguage = enabled ? language : nil
         all[itemID.storageKey] = preference
         persist(all)
         setSubtitlesEnabledByDefault(enabled)

@@ -48,6 +48,10 @@ struct ImmersivePlayerView: View {
     private static let softwareScreenAttachmentID = "mkv-software-screen"
     /// Attachment identifier hosting floating playback and seat controls for software MKV in Nook.
     private static let softwareControlsAttachmentID = "mkv-software-controls"
+    /// Attachment identifier displaying instant PGS/DVD/DVB bitmap subtitles over docked `.loopback` MKVs.
+    private static let loopbackBitmapSubtitleAttachmentID = "mkv-loopback-bitmap-subtitles"
+    /// Forward offset placing the bitmap subtitle plane cleanly in front of `Video_Dock`.
+    private static let loopbackSubtitleZOffsetMeters: Float = 0.8
     /// Approximate SwiftUI point-to-meter conversion scale used by visionOS attachments.
     private static let attachmentPointsPerMeter: Float = 1360
     /// Base width in points for the software-decoded MKV theater screen attachment.
@@ -98,6 +102,8 @@ struct ImmersivePlayerView: View {
     @State private var savedDockingRegionComponent: DockingRegionComponent?
     /// RealityKit attachment entity hosting `AetherPlayerSurface` for software-decoded MKVs in Nook.
     @State private var softwareScreenEntity: Entity?
+    /// RealityKit attachment entity floating PGS/DVD/DVB bitmap subtitles over docked `.loopback` MKVs.
+    @State private var loopbackBitmapSubtitleEntity: Entity?
     /// Drives live ambient floor/ceiling light spill for software-decoded MKVs inside Nook.
     @State private var mkvSpillRenderer = MKVTheaterSpillRenderer()
     /// Whether the inline seat preset panel is expanded inside the floating software MKV controls.
@@ -161,6 +167,14 @@ struct ImmersivePlayerView: View {
             && activeProjectionMode == .flat2D
     }
 
+    /// Whether a docked `.loopback` MKV needs the instant bitmap subtitle attachment in Nook.
+    private var isLoopbackBitmapSubtitleInTheater: Bool {
+        appModel.activePlayerViewModel == nil
+            && appModel.activeMKVViewModel?.usesNativeAVPlayer == true
+            && appModel.activeMKVViewModel?.isActiveSubtitleBitmap == true
+            && activeProjectionMode == .flat2D
+    }
+
     // MARK: Body
 
     var body: some View {
@@ -198,6 +212,11 @@ struct ImmersivePlayerView: View {
                 softwareControls.isEnabled = false
                 content.add(softwareControls)
             }
+            if let bitmapSubtitles = attachments.entity(for: Self.loopbackBitmapSubtitleAttachmentID) {
+                bitmapSubtitles.isEnabled = false
+                loopbackBitmapSubtitleEntity = bitmapSubtitles
+                content.add(bitmapSubtitles)
+            }
             syncSoftwareTheaterMode()
             updateTheaterLayout(
                 for: activeVideoAspectRatio,
@@ -229,6 +248,10 @@ struct ImmersivePlayerView: View {
 
             Attachment(id: Self.softwareControlsAttachmentID) {
                 softwareMKVControlsBar
+            }
+
+            Attachment(id: Self.loopbackBitmapSubtitleAttachmentID) {
+                loopbackBitmapSubtitleOverlay
             }
         }
         .gesture(
@@ -350,6 +373,22 @@ struct ImmersivePlayerView: View {
     }
 
     // MARK: Subviews
+
+    /// Instant PGS/DVD/DVB bitmap subtitle plane floated right in front of `Video_Dock` in Nook.
+    private var loopbackBitmapSubtitleOverlay: some View {
+        let aspect = max(appModel.activeMKVViewModel?.videoAspectRatio ?? (16.0 / 9.0), 0.1)
+        let screenHeightPoints = Self.softwareScreenBaseWidthPoints / aspect
+        return ZStack {
+            if let mkvViewModel = appModel.activeMKVViewModel, isLoopbackBitmapSubtitleInTheater {
+                MKVSubtitleOverlayView(
+                    cues: mkvViewModel.activeSubtitleCues,
+                    containerWidth: Self.softwareScreenBaseWidthPoints
+                )
+            }
+        }
+        .frame(width: Self.softwareScreenBaseWidthPoints, height: screenHeightPoints)
+        .allowsHitTesting(false)
+    }
 
     /// Software-decoded MKV video surface and subtitle overlay mounted at `Video_Dock`'s position inside Nook.
     @ViewBuilder
@@ -948,9 +987,9 @@ struct ImmersivePlayerView: View {
         }
 
         // Size and position the software-decoded MKV screen attachment to match `Video_Dock`.
+        let naturalWidthMeters = Float(Self.softwareScreenBaseWidthPoints) / Self.attachmentPointsPerMeter
+        let scaleFactor = screenWidth / max(naturalWidthMeters, 0.001)
         if let softwareScreenEntity {
-            let naturalWidthMeters = Float(Self.softwareScreenBaseWidthPoints) / Self.attachmentPointsPerMeter
-            let scaleFactor = screenWidth / max(naturalWidthMeters, 0.001)
             let targetTransform = Transform(
                 scale: SIMD3<Float>(repeating: scaleFactor),
                 rotation: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1),
@@ -965,6 +1004,34 @@ struct ImmersivePlayerView: View {
                 )
             } else {
                 softwareScreenEntity.transform = targetTransform
+            }
+        }
+
+        // Keep the floating `.loopback` bitmap subtitle plane in front of `Video_Dock`,
+        // scaled down proportionally for its slightly closer distance so edges stay aligned.
+        if let loopbackBitmapSubtitleEntity {
+            let dockDistance = max(abs(targetDockPosition.z), 2.0)
+            let subtitleDistance = max(dockDistance - Self.loopbackSubtitleZOffsetMeters, 1.0)
+            let perspectiveScale = scaleFactor * (subtitleDistance / dockDistance)
+            let subtitlePosition = SIMD3<Float>(
+                targetDockPosition.x,
+                targetDockPosition.y,
+                targetDockPosition.z + Self.loopbackSubtitleZOffsetMeters
+            )
+            let subtitleTransform = Transform(
+                scale: SIMD3<Float>(repeating: perspectiveScale),
+                rotation: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1),
+                translation: subtitlePosition
+            )
+            if animated, simd_distance(loopbackBitmapSubtitleEntity.position, subtitlePosition) > 0.001 {
+                loopbackBitmapSubtitleEntity.move(
+                    to: subtitleTransform,
+                    relativeTo: loopbackBitmapSubtitleEntity.parent,
+                    duration: Self.seatMoveDuration,
+                    timingFunction: .easeInOut
+                )
+            } else {
+                loopbackBitmapSubtitleEntity.transform = subtitleTransform
             }
         }
 
@@ -1069,6 +1136,9 @@ struct ImmersivePlayerView: View {
         attachments.entity(for: Self.controlsAttachmentID)?.isEnabled = isStereo
         attachments.entity(for: Self.softwareScreenAttachmentID)?.isEnabled = isSoftwareMKVInTheater
         attachments.entity(for: Self.softwareControlsAttachmentID)?.isEnabled = isSoftwareMKVInTheater
+        // Disable the RealityKit fallback attachment while `contentOverlayView` stays active
+        // so docked `.loopback` MKVs never render duplicate bitmap subtitles.
+        attachments.entity(for: Self.loopbackBitmapSubtitleAttachmentID)?.isEnabled = false
     }
 
     /// Builds the spherical mesh and binds `StereoVideoRenderer` when entering a stereo mode.
