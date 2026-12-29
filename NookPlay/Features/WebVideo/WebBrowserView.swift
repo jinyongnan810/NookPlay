@@ -150,9 +150,64 @@ struct WebBrowserView: View {
                 await dismissImmersiveSpace()
             }
         }
+        .sheet(
+            isPresented: popupSheetBinding,
+            onDismiss: {
+                viewModel.dismissPopup()
+            }
+        ) {
+            if let popupWebView = viewModel.popupWebView {
+                popupSheetView(for: popupWebView)
+            }
+        }
     }
 
     // MARK: Helpers
+
+    /// Bridges `viewModel.popupWebView` presence into a SwiftUI sheet presentation binding.
+    private var popupSheetBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.popupWebView != nil },
+            set: { isPresented in
+                if !isPresented {
+                    viewModel.dismissPopup()
+                }
+            }
+        )
+    }
+
+    /// Builds the modal container hosting a popup `WKWebView` with title and close controls.
+    ///
+    /// - Parameter popupWebView: The child web view created by WebKit.
+    private func popupSheetView(for popupWebView: WKWebView) -> some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                if let errorMessage = viewModel.popupErrorMessage {
+                    Text(errorMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 12)
+                }
+
+                WKPopupWebViewContainer(webView: popupWebView)
+                    .id(ObjectIdentifier(popupWebView))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.black)
+            }
+            .navigationTitle(viewModel.popupTitle.isEmpty ? "Browser" : viewModel.popupTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") {
+                        viewModel.dismissPopup()
+                    }
+                }
+            }
+        }
+        .frame(minWidth: 480, idealWidth: 560, minHeight: 580, idealHeight: 680)
+    }
 
     /// Navigates to the previous webpage when available, otherwise returns to the Web entry screen.
     private func handleBackAction() {

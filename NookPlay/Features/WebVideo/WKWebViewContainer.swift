@@ -12,6 +12,12 @@ import WebKit
 struct WKWebViewContainer: UIViewRepresentable {
     /// The JavaScript bridge name used for browser-to-native media interception.
     private static let videoBridgeMessageName = "nookPlayVideoBridge"
+    /// A desktop Safari user agent matching the running OS version for OAuth and website compatibility.
+    static let safariUserAgent: String = {
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(version.majorVersion).\(version.minorVersion) Safari/605.1.15"
+    }()
+
     /// Enables verbose JS bridge diagnostics in Debug builds only.
     #if DEBUG
         private static let isBridgeDebugLoggingEnabled = true
@@ -33,6 +39,7 @@ struct WKWebViewContainer: UIViewRepresentable {
         configuration.allowsPictureInPictureMediaPlayback = true
         configuration.allowsImmersiveEnvironments = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
         configuration.userContentController.addUserScript(
             WKUserScript(
                 source: Self.videoInterceptionScript,
@@ -46,6 +53,7 @@ struct WKWebViewContainer: UIViewRepresentable {
         )
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.customUserAgent = Self.safariUserAgent
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         webView.immersiveEnvironmentDelegate = context.coordinator
@@ -724,29 +732,65 @@ extension WKWebViewContainer {
         }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation _: WKNavigation!) {
-            viewModel.syncState(from: webView)
+            handleStateSync(for: webView)
         }
 
         func webView(_ webView: WKWebView, didCommit _: WKNavigation!) {
-            viewModel.syncState(from: webView)
+            handleStateSync(for: webView)
         }
 
         func webView(_ webView: WKWebView, didFinish _: WKNavigation!) {
-            viewModel.syncState(from: webView)
+            handleStateSync(for: webView)
         }
 
         func webView(_ webView: WKWebView, didFail _: WKNavigation!, withError error: Error) {
-            viewModel.syncState(from: webView)
-            viewModel.handleNavigationError(error)
+            handleNavigationFailure(error, for: webView)
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation _: WKNavigation!, withError error: Error) {
-            viewModel.syncState(from: webView)
-            viewModel.handleNavigationError(error)
+            handleNavigationFailure(error, for: webView)
+        }
+
+        // MARK: WKUIDelegate
+
+        /// Creates a child web view for popups and `target="_blank"` navigation while preserving opener state.
+        func webView(
+            _ webView: WKWebView,
+            createWebViewWith configuration: WKWebViewConfiguration,
+            for navigationAction: WKNavigationAction,
+            windowFeatures _: WKWindowFeatures
+        ) -> WKWebView? {
+            // Keep nested links inside the already open popup instead of stacking multiple sheets.
+            if webView === viewModel.popupWebView {
+                if navigationAction.targetFrame == nil {
+                    webView.load(navigationAction.request)
+                }
+                return nil
+            }
+
+            // Initialize the child web view with WebKit's provided configuration so cookies and `window.opener` stay intact.
+            let popupWebView = WKWebView(frame: .zero, configuration: configuration)
+            popupWebView.customUserAgent = WKWebViewContainer.safariUserAgent
+            popupWebView.navigationDelegate = self
+            popupWebView.uiDelegate = self
+            popupWebView.allowsBackForwardNavigationGestures = true
+            popupWebView.scrollView.contentInsetAdjustmentBehavior = .never
+            popupWebView.backgroundColor = .black
+            popupWebView.isOpaque = false
+
+            viewModel.presentPopup(webView: popupWebView)
+            // Do not call `popupWebView.load(...)` here; WebKit performs the load and preserves POST/opener metadata.
+            return popupWebView
+        }
+
+        /// Dismisses the popup sheet when the webpage calls `window.close()`.
+        func webViewDidClose(_ webView: WKWebView) {
+            viewModel.dismissPopup(for: webView)
         }
 
         func userContentController(_: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.name == WKWebViewContainer.videoBridgeMessageName,
+                  message.webView === viewModel.attachedWebView,
                   let payload = message.body as? [String: Any]
             else {
                 return
@@ -754,6 +798,28 @@ extension WKWebViewContainer {
 
             Task { @MainActor [viewModel] in
                 await viewModel.handleInterceptedVideoPayload(payload)
+            }
+        }
+
+        // MARK: Helpers
+
+        /// Routes navigation state updates to either the main browser or the active popup sheet.
+        private func handleStateSync(for webView: WKWebView) {
+            if webView === viewModel.attachedWebView {
+                viewModel.syncState(from: webView)
+            } else if webView === viewModel.popupWebView {
+                viewModel.syncPopupState(from: webView)
+            }
+        }
+
+        /// Routes navigation errors to either the main browser or the active popup sheet.
+        private func handleNavigationFailure(_ error: Error, for webView: WKWebView) {
+            if webView === viewModel.attachedWebView {
+                viewModel.syncState(from: webView)
+                viewModel.handleNavigationError(error)
+            } else if webView === viewModel.popupWebView {
+                viewModel.syncPopupState(from: webView)
+                viewModel.handlePopupNavigationError(error, from: webView)
             }
         }
 
@@ -774,4 +840,18 @@ extension WKWebViewContainer {
             await viewModel.dismissImmersiveEnvironment(environment)
         }
     }
+}
+
+/// A lightweight SwiftUI wrapper displaying a WebKit-created popup `WKWebView` inside a sheet.
+struct WKPopupWebViewContainer: UIViewRepresentable {
+    /// The child web view created by WebKit in `createWebViewWith`.
+    let webView: WKWebView
+
+    /// Returns the existing child web view directly so WebKit preserves its pending load and opener link.
+    func makeUIView(context _: Context) -> WKWebView {
+        webView
+    }
+
+    /// Leaves the popup web view managed directly by WebKit and its coordinator delegate.
+    func updateUIView(_: WKWebView, context _: Context) {}
 }

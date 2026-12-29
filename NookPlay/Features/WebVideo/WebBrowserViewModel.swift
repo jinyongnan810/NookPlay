@@ -56,6 +56,12 @@ final class WebBrowserViewModel {
     private(set) var detectedMediaSource: AnyPlayableMediaSource?
     /// Indicates whether `detectedMediaSource` matched stereoscopic VR heuristics.
     private(set) var isDetectedMediaVR = false
+    /// The active child web view opened via `window.open` or `target="_blank"`, presented in a sheet.
+    private(set) var popupWebView: WKWebView?
+    /// The current title displayed in the popup sheet navigation bar.
+    private(set) var popupTitle = ""
+    /// A user-facing load error shown in the popup sheet, if one occurs.
+    private(set) var popupErrorMessage: String?
 
     // MARK: Private State
 
@@ -75,6 +81,9 @@ final class WebBrowserViewModel {
     /// KVO observation tracking whether the web view can navigate backward.
     @ObservationIgnored
     private var canGoBackObservation: NSKeyValueObservation?
+    /// KVO observation updating the popup sheet title as OAuth or target pages load.
+    @ObservationIgnored
+    private var popupTitleObservation: NSKeyValueObservation?
     /// Called when the browser resolves a media URL that can be handed to the native player.
     @ObservationIgnored
     var onNativePlaybackRequested: NativePlaybackRequestHandler?
@@ -206,6 +215,82 @@ final class WebBrowserViewModel {
 
         errorMessage = error.localizedDescription
         isLoading = false
+    }
+
+    // MARK: Popup Windows
+
+    /// Presents a child web view created by WebKit for `window.open` or `target="_blank"` navigation.
+    ///
+    /// - Parameter webView: The popup `WKWebView` preserving WebKit's configuration and opener link.
+    func presentPopup(webView: WKWebView) {
+        // Step 1: Tear down any previously active popup before replacing it.
+        if popupWebView !== webView {
+            dismissPopup()
+        }
+
+        // Step 2: Store the popup and reset presentation metadata.
+        popupWebView = webView
+        popupTitle = webView.title ?? webView.url?.host ?? ""
+        popupErrorMessage = nil
+
+        // Step 3: Observe title updates because OAuth popups often change titles dynamically.
+        popupTitleObservation = webView.observe(\.title, options: [.new]) { [weak self] webView, _ in
+            Task { @MainActor [weak self, webView] in
+                self?.syncPopupState(from: webView)
+            }
+        }
+    }
+
+    /// Updates the popup sheet title from the active child web view.
+    ///
+    /// - Parameter webView: The popup web view reporting state changes.
+    func syncPopupState(from webView: WKWebView) {
+        guard webView === popupWebView else {
+            return
+        }
+
+        if let title = webView.title, !title.isEmpty {
+            popupTitle = title
+        } else if popupTitle.isEmpty, let host = webView.url?.host {
+            popupTitle = host
+        }
+    }
+
+    /// Updates the popup error banner when navigation inside the popup web view fails.
+    ///
+    /// - Parameters:
+    ///   - error: The navigation error reported by WebKit.
+    ///   - webView: The popup web view where the failure occurred.
+    func handlePopupNavigationError(_ error: Error, from webView: WKWebView) {
+        guard webView === popupWebView else {
+            return
+        }
+
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled {
+            return
+        }
+
+        popupErrorMessage = error.localizedDescription
+    }
+
+    /// Dismisses the active popup web view and clears its delegates and observers.
+    ///
+    /// - Parameter webView: Optional popup instance to match so stale close callbacks do not dismiss a newer popup.
+    func dismissPopup(for webView: WKWebView? = nil) {
+        if let webView, popupWebView !== webView {
+            return
+        }
+
+        popupTitleObservation = nil
+        if let activePopup = popupWebView {
+            activePopup.stopLoading()
+            activePopup.uiDelegate = nil
+            activePopup.navigationDelegate = nil
+        }
+        popupWebView = nil
+        popupTitle = ""
+        popupErrorMessage = nil
     }
 
     // MARK: URL Normalization
