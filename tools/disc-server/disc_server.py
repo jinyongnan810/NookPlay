@@ -176,10 +176,12 @@ class DiscSession:
         self.decryptor: LibMMBDDecryptor | None = None
         self.drive_lock = threading.Lock()
         self.error: str | None = None
-        self._scan()
+        self._scan_with_retry()
 
-        # Unlock encrypted Blu-ray discs via MakeMKV's libmmbd when an AACS directory exists.
-        if self.kind == "bluray" and os.path.isdir(os.path.join(self.disc_path, "AACS")):
+        # Unlock encrypted Blu-ray discs via MakeMKV's libmmbd when readable and an AACS directory exists.
+        if self.error:
+            pass
+        elif self.kind == "bluray" and os.path.isdir(os.path.join(self.disc_path, "AACS")):
             try:
                 self.decryptor = LibMMBDDecryptor(self.disc_path, libmmbd_path)
             except Exception as exc:
@@ -192,13 +194,44 @@ class DiscSession:
                 flush=True,
             )
 
-    def _scan(self) -> None:
+    def _scan_with_retry(self, attempts: int = 5, delay: float = 1.0) -> None:
+        """Retries disc indexing briefly in case macOS mounted BDMV/VIDEO_TS before entries settled."""
+        for attempt in range(1, attempts + 1):
+            walk_errors: list[str] = []
+            self._scan(walk_errors)
+            if self.files:
+                return
+            if walk_errors:
+                self.error = f"Cannot read disc directory: {walk_errors[0]}"
+                print(f"[disc-server] WARNING: {self.error}", flush=True)
+                # Don't spin on a hard permission error.
+                if "Operation not permitted" in walk_errors[0] or "Permission denied" in walk_errors[0]:
+                    return
+            if attempt < attempts:
+                print(
+                    f"[disc-server] Disc scan returned 0 files (attempt {attempt}/{attempts}); retrying…",
+                    flush=True,
+                )
+                time.sleep(delay)
+
+    def _scan(self, walk_errors: list[str] | None = None) -> None:
+        self.files = []
+        self.file_map = {}
+        self.stream_files = []
+        self.metadata_cache = {}
+
         root_name = "BDMV" if self.kind == "bluray" else "VIDEO_TS"
         root_dir = os.path.join(self.disc_path, root_name)
         digest = hashlib.sha256()
         digest.update(f"{self.kind}|{self.label}|".encode("utf-8"))
 
-        for dirpath, _, filenames in os.walk(root_dir):
+        def on_walk_error(exc: OSError) -> None:
+            message = str(exc)
+            print(f"[disc-server] os.walk error: {message}", flush=True)
+            if walk_errors is not None:
+                walk_errors.append(message)
+
+        for dirpath, _, filenames in os.walk(root_dir, onerror=on_walk_error):
             for name in sorted(filenames):
                 full_path = os.path.join(dirpath, name)
                 rel_path = os.path.relpath(full_path, self.disc_path).replace(os.sep, "/")
@@ -284,6 +317,7 @@ class DiscManager:
                 and self._session.disc_path == os.path.abspath(disc_path)
                 and self._session.kind == kind
                 and os.path.isdir(disc_path)
+                and len(self._session.files) > 0
             ):
                 return self._session
 
@@ -422,7 +456,15 @@ def make_handler(manager: DiscManager, server_name: str):
                         send_body,
                     )
                     return
-                status = "error" if session.error else "ready"
+                if session.error:
+                    status = "error"
+                    error_message = session.error
+                elif not session.files:
+                    status = "error"
+                    error_message = "No readable disc files found yet. Try refreshing."
+                else:
+                    status = "ready"
+                    error_message = None
                 self._send_json(
                     200,
                     {
@@ -431,7 +473,7 @@ def make_handler(manager: DiscManager, server_name: str):
                         "kind": session.kind,
                         "label": session.label,
                         "fingerprint": session.fingerprint,
-                        "error": session.error,
+                        "error": error_message,
                         "files": session.files,
                         "streams": session.stream_files,
                     },
