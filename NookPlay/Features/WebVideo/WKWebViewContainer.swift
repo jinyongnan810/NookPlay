@@ -12,6 +12,12 @@ import WebKit
 struct WKWebViewContainer: UIViewRepresentable {
     /// The JavaScript bridge name used for browser-to-native media interception.
     private static let videoBridgeMessageName = "nookPlayVideoBridge"
+    /// Enables verbose JS bridge diagnostics in Debug builds only.
+    #if DEBUG
+        private static let isBridgeDebugLoggingEnabled = true
+    #else
+        private static let isBridgeDebugLoggingEnabled = false
+    #endif
 
     /// The browser state model that owns navigation actions and UI state.
     let viewModel: WebBrowserViewModel
@@ -68,12 +74,20 @@ struct WKWebViewContainer: UIViewRepresentable {
         Coordinator(viewModel: viewModel)
     }
 
+    /// Returns the interception script configured for the active build's debug logging flag.
+    private static var videoInterceptionScript: String {
+        rawVideoInterceptionScript.replacingOccurrences(
+            of: "__NOOKPLAY_DEBUG_ENABLED__",
+            with: isBridgeDebugLoggingEnabled ? "true" : "false"
+        )
+    }
+
     /// A focused interception script for HTML5 and MSE/HLS video playback.
     ///
     /// Targets two cases:
     /// - direct `http`/`https` media URLs exposed directly on a `<video>` element
     /// - MSE/`blob:` players where the page fetched an `.m3u8` HLS manifest via `fetch`/`XHR`
-    private static let videoInterceptionScript = #"""
+    private static let rawVideoInterceptionScript = #"""
     (function() {
         if (window.__nookPlayVideoBridgeInstalled) {
             return;
@@ -81,6 +95,7 @@ struct WKWebViewContainer: UIViewRepresentable {
 
         window.__nookPlayVideoBridgeInstalled = true;
 
+        var debugEnabled = __NOOKPLAY_DEBUG_ENABLED__;
         var lastPageKey = currentPageKey();
         var lastMasterHLSURL = null;
         var lastMasterHLSHeaders = {};
@@ -89,6 +104,80 @@ struct WKWebViewContainer: UIViewRepresentable {
         var lastKeyHeaders = {};
         var vrPathPattern = /(?:^|[\/_\-.])(?:vr|vr180|vr360|sbs|180x180|equirect|equirectangular|fisheye)(?:$|[\/_\-.])/i;
         var vrKeywordPattern = /(?:^|[\/_\-.?&=])(?:vr180|vr360|sbs|180x180|equirect|equirectangular|fisheye)(?:$|[\/_\-.?&=])/i;
+
+        function headerNames(headers) {
+            return Object.keys(headers || {}).sort();
+        }
+
+        function sanitizeURLForLog(rawURL) {
+            if (!rawURL || typeof rawURL !== 'string') {
+                return '';
+            }
+            try {
+                var parsed = new URL(rawURL, window.location.href);
+                var sensitiveParams = /^(?:authorization|auth|token|access_token|u-isem-token|sig|signature|key)$/i;
+                parsed.searchParams.forEach(function(_, paramKey) {
+                    if (sensitiveParams.test(paramKey)) {
+                        parsed.searchParams.set(paramKey, 'REDACTED');
+                    }
+                });
+                return parsed.href;
+            } catch (e) {
+                return rawURL;
+            }
+        }
+
+        function debugLog(message, details) {
+            if (!debugEnabled) {
+                return;
+            }
+            try {
+                window.webkit.messageHandlers.nookPlayVideoBridge.postMessage({
+                    eventType: 'debugLog',
+                    message: message,
+                    details: details || {},
+                    pageURL: window.location.href
+                });
+            } catch (e) {}
+        }
+
+        function mergeHeaders(target, incoming) {
+            var changed = false;
+            if (!incoming || typeof incoming !== 'object') {
+                return false;
+            }
+
+            Object.keys(incoming).forEach(function(key) {
+                var value = incoming[key];
+                if (typeof value !== 'string' || value.length === 0) {
+                    return;
+                }
+                var lowerKey = key.toLowerCase();
+                var existingKey = null;
+                Object.keys(target).forEach(function(candidateKey) {
+                    if (candidateKey.toLowerCase() === lowerKey) {
+                        existingKey = candidateKey;
+                    }
+                });
+                if (existingKey && target[existingKey] === value) {
+                    return;
+                }
+                if (existingKey && existingKey !== key) {
+                    delete target[existingKey];
+                }
+                target[key] = value;
+                changed = true;
+            });
+
+            return changed;
+        }
+
+        function combinedStreamHeaders(baseHeaders) {
+            var merged = {};
+            mergeHeaders(merged, lastAnyHLSHeaders);
+            mergeHeaders(merged, baseHeaders);
+            return merged;
+        }
 
         function currentPageKey() {
             return (window.location.origin || '') + (window.location.pathname || '');
@@ -115,6 +204,7 @@ struct WKWebViewContainer: UIViewRepresentable {
             return lower.indexOf('skd://') === 0 ||
                 lower.indexOf('_fp.m3u8') !== -1 ||
                 lower.indexOf('_fp/') !== -1 ||
+                lower.indexOf('/fplic') !== -1 ||
                 lower.indexOf('fairplay') !== -1;
         }
 
@@ -233,7 +323,25 @@ struct WKWebViewContainer: UIViewRepresentable {
             return result;
         }
 
-        function recordCandidateURL(rawURL, rawHeaders) {
+        function refreshDetectedStream(reason) {
+            var targetURL = lastMasterHLSURL || lastAnyHLSURL;
+            if (!targetURL || isDRMProtectedURL(targetURL) || isUnsupportedNativeVideoURL(targetURL)) {
+                return;
+            }
+            var headers = combinedStreamHeaders(lastMasterHLSHeaders);
+            postStreamDetected(targetURL, headers, true, isLikelyVRVideo(null, targetURL), reason);
+        }
+
+        function isInterestingDebugURL(lower) {
+            return lower.indexOf('.m3u8') !== -1 ||
+                lower.indexOf('.mpd') !== -1 ||
+                lower.indexOf('saeslic') !== -1 ||
+                lower.indexOf('/fplic') !== -1 ||
+                lower.indexOf('/lic') !== -1 ||
+                lower.indexOf('activate_token') !== -1;
+        }
+
+        function recordCandidateURL(rawURL, rawHeaders, source) {
             resetStreamCacheIfPageChanged();
 
             if (!rawURL || typeof rawURL !== 'string') {
@@ -251,18 +359,31 @@ struct WKWebViewContainer: UIViewRepresentable {
                 return;
             }
 
+            var headers = headersToObject(rawHeaders);
+            var lower = absoluteURL.toLowerCase();
+            var isDRM = isDRMProtectedURL(absoluteURL);
+
+            if (isInterestingDebugURL(lower)) {
+                debugLog('networkCandidate', {
+                    source: source || 'unknown',
+                    url: sanitizeURLForLog(absoluteURL),
+                    headerNames: headerNames(headers),
+                    isDRM: isDRM
+                });
+            }
+
             // Skip FairPlay/DRM manifests completely so native AVPlayer never hijacks EME playback.
-            if (isDRMProtectedURL(absoluteURL)) {
+            if (isDRM) {
+                if (lower.indexOf('.m3u8') !== -1 || lower.indexOf('/fplic') !== -1) {
+                    debugLog('skippedDRMURL', { source: source || 'unknown', url: sanitizeURLForLog(absoluteURL) });
+                }
                 return;
             }
 
-            var headers = headersToObject(rawHeaders);
-            var lower = absoluteURL.toLowerCase();
-
-            // Capture key/license headers separately so auth tokens can be inspected/forwarded.
+            // Capture key/license headers separately so auth tokens are forwarded and refresh cached streams.
             if (lower.indexOf('saeslic') !== -1 || lower.indexOf('/lic') !== -1) {
-                if (Object.keys(headers).length > 0) {
-                    lastKeyHeaders = headers;
+                if (mergeHeaders(lastKeyHeaders, headers)) {
+                    refreshDetectedStream('keyHeaders');
                 }
                 return;
             }
@@ -272,20 +393,25 @@ struct WKWebViewContainer: UIViewRepresentable {
             }
 
             lastAnyHLSURL = absoluteURL;
-            if (Object.keys(headers).length > 0) {
-                lastAnyHLSHeaders = headers;
-            }
+            var didMergeAnyHeaders = mergeHeaders(lastAnyHLSHeaders, headers);
 
             if (lower.indexOf('/video_') === -1 && lower.indexOf('/audio_') === -1) {
                 lastMasterHLSURL = absoluteURL;
-                if (Object.keys(headers).length > 0) {
-                    lastMasterHLSHeaders = headers;
-                }
-                postStreamDetected(absoluteURL, lastMasterHLSHeaders, true, isLikelyVRVideo(null, absoluteURL));
+                mergeHeaders(lastMasterHLSHeaders, headers);
+                postStreamDetected(
+                    absoluteURL,
+                    combinedStreamHeaders(lastMasterHLSHeaders),
+                    true,
+                    isLikelyVRVideo(null, absoluteURL),
+                    'masterHLS'
+                );
+            } else if (didMergeAnyHeaders) {
+                // Re-post when media playlists carry auth headers absent from the master manifest request.
+                refreshDetectedStream('mediaHLSHeaders');
             }
         }
 
-        function postStreamDetected(url, headers, isFallbackHLS, isVR) {
+        function postStreamDetected(url, headers, isFallbackHLS, isVR, reason) {
             if (!url || url.indexOf('http') !== 0 || isDRMProtectedURL(url)) {
                 return;
             }
@@ -293,7 +419,7 @@ struct WKWebViewContainer: UIViewRepresentable {
             try {
                 window.webkit.messageHandlers.nookPlayVideoBridge.postMessage({
                     eventType: 'streamDetected',
-                    reason: 'streamDetected',
+                    reason: reason || 'streamDetected',
                     streamURL: url,
                     streamHeaders: headers || {},
                     keyHeaders: lastKeyHeaders,
@@ -317,7 +443,7 @@ struct WKWebViewContainer: UIViewRepresentable {
                     Object.keys(initHeaders).forEach(function(key) {
                         mergedHeaders[key] = initHeaders[key];
                     });
-                    recordCandidateURL(url, mergedHeaders);
+                    recordCandidateURL(url, mergedHeaders, 'fetch');
                 } catch (e) {}
                 return originalFetch.apply(this, arguments);
             };
@@ -331,7 +457,7 @@ struct WKWebViewContainer: UIViewRepresentable {
                 try {
                     this.__nookPlayRequestURL = url;
                     this.__nookPlayRequestHeaders = {};
-                    recordCandidateURL(url, null);
+                    recordCandidateURL(url, null, 'xhr.open');
                 } catch (e) {}
                 return originalXHROpen.apply(this, arguments);
             };
@@ -343,7 +469,7 @@ struct WKWebViewContainer: UIViewRepresentable {
                         this.__nookPlayRequestHeaders = {};
                     }
                     this.__nookPlayRequestHeaders[String(name)] = String(value);
-                    recordCandidateURL(this.__nookPlayRequestURL, this.__nookPlayRequestHeaders);
+                    recordCandidateURL(this.__nookPlayRequestURL, this.__nookPlayRequestHeaders, 'xhr.header');
                 } catch (e) {}
                 return originalXHRSetHeader.apply(this, arguments);
             };
@@ -355,16 +481,16 @@ struct WKWebViewContainer: UIViewRepresentable {
             if (video) {
                 var directURL = video.currentSrc || video.src || null;
                 if (directURL && directURL.indexOf('http') === 0) {
-                    return { url: directURL, headers: {}, isFallbackHLS: false };
+                    return { url: directURL, headers: combinedStreamHeaders({}), isFallbackHLS: false };
                 }
             }
 
             if (lastMasterHLSURL) {
-                return { url: lastMasterHLSURL, headers: lastMasterHLSHeaders, isFallbackHLS: true };
+                return { url: lastMasterHLSURL, headers: combinedStreamHeaders(lastMasterHLSHeaders), isFallbackHLS: true };
             }
 
             if (lastAnyHLSURL) {
-                return { url: lastAnyHLSURL, headers: lastAnyHLSHeaders, isFallbackHLS: true };
+                return { url: lastAnyHLSURL, headers: combinedStreamHeaders({}), isFallbackHLS: true };
             }
 
             return null;
@@ -373,11 +499,28 @@ struct WKWebViewContainer: UIViewRepresentable {
         function postVideoPayload(video, reason) {
             var streamInfo = resolvedStreamInfo(video);
             if (!streamInfo || !streamInfo.url || streamInfo.url.indexOf('http') !== 0) {
+                debugLog('fullscreenNoStream', {
+                    reason: reason,
+                    currentSrc: sanitizeURLForLog((video && video.currentSrc) || ''),
+                    src: sanitizeURLForLog((video && video.src) || ''),
+                    hasMediaKeys: !!(video && video.mediaKeys),
+                    readyState: video ? video.readyState : -1
+                });
                 return false;
             }
 
+            var isDRM = isDRMProtectedVideo(video, streamInfo.url);
+            var isVR = isLikelyVRVideo(video, streamInfo.url);
+
             // Leave normal 2D and FairPlay/EME videos untouched in WebKit's native player.
-            if (isDRMProtectedVideo(video, streamInfo.url) || !isLikelyVRVideo(video, streamInfo.url)) {
+            if (isDRM || !isVR) {
+                debugLog('fullscreenNotIntercepted', {
+                    reason: reason,
+                    url: sanitizeURLForLog(streamInfo.url),
+                    isDRM: isDRM,
+                    isVR: isVR,
+                    hasMediaKeys: !!(video && video.mediaKeys)
+                });
                 return false;
             }
 
@@ -397,19 +540,43 @@ struct WKWebViewContainer: UIViewRepresentable {
             return true;
         }
 
-        function notifyDetectedStream(video) {
+        function notifyDetectedStream(video, reason) {
             var streamInfo = resolvedStreamInfo(video);
+            debugLog('videoEvent', {
+                reason: reason || 'unknown',
+                currentSrc: sanitizeURLForLog((video && video.currentSrc) || ''),
+                src: sanitizeURLForLog((video && video.src) || ''),
+                hasMediaKeys: !!(video && video.mediaKeys),
+                readyState: video ? video.readyState : -1,
+                resolvedURL: sanitizeURLForLog((streamInfo && streamInfo.url) || ''),
+                streamHeaderNames: headerNames(streamInfo && streamInfo.headers),
+                keyHeaderNames: headerNames(lastKeyHeaders)
+            });
+
             if (!streamInfo || !streamInfo.url || streamInfo.url.indexOf('http') !== 0) {
                 return;
             }
-            if (isDRMProtectedVideo(video, streamInfo.url) || isUnsupportedNativeVideoURL(streamInfo.url)) {
+            if (isDRMProtectedVideo(video, streamInfo.url)) {
+                debugLog('skippedDRMVideo', {
+                    reason: reason || 'unknown',
+                    url: sanitizeURLForLog(streamInfo.url),
+                    hasMediaKeys: !!(video && video.mediaKeys)
+                });
+                return;
+            }
+            if (isUnsupportedNativeVideoURL(streamInfo.url)) {
+                debugLog('skippedUnsupportedURL', {
+                    reason: reason || 'unknown',
+                    url: sanitizeURLForLog(streamInfo.url)
+                });
                 return;
             }
             postStreamDetected(
                 streamInfo.url,
                 streamInfo.headers,
                 streamInfo.isFallbackHLS,
-                isLikelyVRVideo(video, streamInfo.url)
+                isLikelyVRVideo(video, streamInfo.url),
+                reason || 'videoEvent'
             );
         }
 
@@ -421,7 +588,7 @@ struct WKWebViewContainer: UIViewRepresentable {
             video.__nookPlayHandlersInstalled = true;
 
             video.addEventListener('loadedmetadata', function() {
-                notifyDetectedStream(video);
+                notifyDetectedStream(video, 'loadedmetadata');
             });
 
             video.addEventListener('webkitbeginfullscreen', function() {
@@ -455,7 +622,7 @@ struct WKWebViewContainer: UIViewRepresentable {
             });
 
             video.addEventListener('play', function() {
-                notifyDetectedStream(video);
+                notifyDetectedStream(video, 'play');
                 if (document.fullscreenElement === video) {
                     postVideoPayload(video, 'play-while-fullscreen');
                 }

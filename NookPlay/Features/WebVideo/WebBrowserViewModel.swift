@@ -293,6 +293,16 @@ final class WebBrowserViewModel {
             return
         }
 
+        let eventType = payload["eventType"] as? String
+        if eventType == "debugLog" {
+            #if DEBUG
+                let message = payload["message"] as? String ?? "event"
+                let details = payload["details"] as? [String: Any] ?? [:]
+                print("=== WEB VIDEO DEBUG ===", message, details)
+            #endif
+            return
+        }
+
         // Step 1: Sync the current URL (including SPA page URL) and ignore DRM or unsupported streams.
         syncState(from: webView)
         let rawPageURL = payload["pageURL"] as? String
@@ -313,10 +323,15 @@ final class WebBrowserViewModel {
               !Self.isDRMProtectedStream(url: candidateStreamURL),
               !Self.isUnsupportedNativeVideoURL(candidateStreamURL)
         else {
+            #if DEBUG
+                let skippedDisplay = (payload["streamURL"] as? String)
+                    .flatMap(URL.init(string:))
+                    .map(Self.redactedURLString) ?? "nil"
+                print("=== WEB VIDEO DEBUG === swiftSkippedStream", skippedDisplay)
+            #endif
             return
         }
 
-        let eventType = payload["eventType"] as? String
         let isStreamDetectedEvent = eventType == "streamDetected"
         let isVRPayload = (payload["isVR"] as? Bool) == true
         let hasVRURLSignal = Self.isLikelyVRURL(candidateStreamURL) || payloadPageURL.map(Self.isLikelyVRURL) == true
@@ -434,15 +449,15 @@ final class WebBrowserViewModel {
             headers["User-Agent"] = userAgent
         }
 
-        // Step 2: Merge headers captured from the page's `.m3u8` and key requests (e.g. Authorization).
-        if let keyHeaders = payload["keyHeaders"] as? [String: String] {
-            for (key, value) in keyHeaders where !Self.isDisallowedHeaderName(key) {
+        // Step 2: Merge headers captured from the page's `.m3u8` and key requests (key headers win on conflict).
+        if let streamHeaders = payload["streamHeaders"] as? [String: String] {
+            for (key, value) in streamHeaders where !Self.isDisallowedHeaderName(key) {
                 headers[key] = value
             }
         }
 
-        if let streamHeaders = payload["streamHeaders"] as? [String: String] {
-            for (key, value) in streamHeaders where !Self.isDisallowedHeaderName(key) {
+        if let keyHeaders = payload["keyHeaders"] as? [String: String] {
+            for (key, value) in keyHeaders where !Self.isDisallowedHeaderName(key) {
                 headers[key] = value
             }
         }
@@ -469,14 +484,18 @@ final class WebBrowserViewModel {
             let capturedStreamHeaderNames = (payload["streamHeaders"] as? [String: String])?.keys.sorted() ?? []
             let capturedKeyHeaderNames = (payload["keyHeaders"] as? [String: String])?.keys.sorted() ?? []
             print(
-                "=== WEB VIDEO AUTH === totalCookies:",
+                "=== WEB VIDEO AUTH === reason:",
+                payload["reason"] ?? "unknown",
+                "totalCookies:",
                 allCookies.count,
                 "matchingCookies:",
                 matchingCookies.count,
                 "streamHeaderNames:",
                 capturedStreamHeaderNames,
                 "keyHeaderNames:",
-                capturedKeyHeaderNames
+                capturedKeyHeaderNames,
+                "url:",
+                Self.redactedURLString(streamURL)
             )
         #endif
 
@@ -503,7 +522,37 @@ final class WebBrowserViewModel {
         return lower.hasPrefix("skd://") ||
             lower.contains("_fp.m3u8") ||
             lower.contains("_fp/") ||
+            lower.contains("/fplic") ||
             lower.contains("fairplay")
+    }
+
+    /// Query parameter names whose values are redacted in debug logs.
+    private static let sensitiveLogQueryParameters: Set<String> = [
+        "authorization",
+        "auth",
+        "token",
+        "access_token",
+        "u-isem-token",
+        "sig",
+        "signature",
+        "key",
+    ]
+
+    /// Masks sensitive query parameter values before printing URLs in debug logs.
+    private static func redactedURLString(_ url: URL) -> String {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let queryItems = components.queryItems
+        else {
+            return url.absoluteString
+        }
+
+        components.queryItems = queryItems.map { item in
+            if sensitiveLogQueryParameters.contains(item.name.lowercased()) {
+                return URLQueryItem(name: item.name, value: "REDACTED")
+            }
+            return item
+        }
+        return components.string ?? url.absoluteString
     }
 
     /// Returns `true` for container formats that `AVPlayer` cannot play natively.
@@ -543,10 +592,10 @@ final class WebBrowserViewModel {
         return false
     }
 
-    /// Rejects hop-by-hop headers that `AVURLAsset` manages itself.
+    /// Rejects hop-by-hop and byte-range headers that `AVURLAsset` manages itself.
     private static func isDisallowedHeaderName(_ name: String) -> Bool {
         let lower = name.lowercased()
-        return lower == "host" || lower == "content-length" || lower == "connection"
+        return lower == "host" || lower == "content-length" || lower == "connection" || lower == "range"
     }
 
     /// Builds a playable media source from a browser interception payload when possible.
