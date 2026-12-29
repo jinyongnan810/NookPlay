@@ -987,9 +987,12 @@ struct ImmersivePlayerView: View {
 
             let ceiling = ground.clone(recursive: true)
             ceiling.name = Self.ceilingEntityName
-            ceiling.scale = scaledSpill
-            ceiling.orientation = simd_quatf(angle: .pi, axis: [0, 0, 1]) * ground.orientation
+            // Flip only local Y instead of rotating 180° around Z so left/right spill stays aligned
+            // with the video and floor, and disable face culling so the plane renders from below.
+            ceiling.scale = SIMD3<Float>(scaledSpill.x, -scaledSpill.y, scaledSpill.z)
+            ceiling.orientation = ground.orientation
             ceiling.components.remove(OpacityComponent.self)
+            setFaceCulling(.none, recursivelyOn: ceiling)
             parent.addChild(ceiling)
             ceilingSpillEntity = ceiling
         }
@@ -1000,6 +1003,39 @@ struct ImmersivePlayerView: View {
             height: appModel.theaterSeatHeight,
             animated: false
         )
+    }
+
+    /// Applies the specified face culling mode to all supported materials on an entity subtree.
+    private func setFaceCulling(
+        _ faceCulling: MaterialParameterTypes.FaceCulling,
+        recursivelyOn entity: Entity
+    ) {
+        if var modelComponent = entity.components[ModelComponent.self] {
+            modelComponent.materials = modelComponent.materials.map { material in
+                if var shaderMaterial = material as? ShaderGraphMaterial {
+                    shaderMaterial.faceCulling = faceCulling
+                    return shaderMaterial
+                }
+                if var pbrMaterial = material as? PhysicallyBasedMaterial {
+                    pbrMaterial.faceCulling = faceCulling
+                    return pbrMaterial
+                }
+                if var unlitMaterial = material as? UnlitMaterial {
+                    unlitMaterial.faceCulling = faceCulling
+                    return unlitMaterial
+                }
+                if var simpleMaterial = material as? SimpleMaterial {
+                    simpleMaterial.faceCulling = faceCulling
+                    return simpleMaterial
+                }
+                return material
+            }
+            entity.components.set(modelComponent)
+        }
+
+        for child in entity.children {
+            setFaceCulling(faceCulling, recursivelyOn: child)
+        }
     }
 
     /// Synchronizes `Video_Dock`, floor, ceiling, and optional software MKV screen for the current layout.

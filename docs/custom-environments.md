@@ -40,8 +40,7 @@ Instead of duplicating `Ground` inside RCP 3.1, `ImmersivePlayerView.installThea
   - Because `local z = 0` is the entity origin and aligns with the screen plane, scaling `Z` leaves the bright edge pinned cleanly at the screen.
 - **Inverted ceiling clone**:
   - Clones `Ground` recursively as `Ceiling` with the same scale.
-  - Rotates **`180°` around Z** (`simd_quatf(angle: .pi, axis: [0, 0, 1]) * ground.orientation`) — **not X** — so normals flip downward while preserving the asymmetric `local z ∈ [-2.0, 3.0]` footprint aligned with the floor.
-  - *(Note: rotating around Z mirrors the diffuse spill horizontally on the ceiling, which is soft and unobtrusive.)*
+  - Flips local **Y scale** (`scale.y = -scaledSpill.y`) while keeping `ground.orientation`, and sets `faceCulling = .none` recursively on the cloned materials — so normals flip downward and the plane renders from below while keeping left/right light spill and the asymmetric `local z ∈ [-2.0, 3.0]` footprint aligned with the floor.
 - **Tight screen clearance (`screenGapMeters = 0.12`)**:
   - `renderedHeight = min(12.5, 30 / aspectRatio)`
   - `dockCenterY = floorY + 0.12 + renderedHeight / 2`

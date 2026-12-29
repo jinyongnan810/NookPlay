@@ -124,7 +124,7 @@ struct MKVPlayerView: View {
             } else if let engine = viewModel.engine, viewModel.usesSoftwareSurface {
                 softwareSurfaceView(engine: engine)
             } else {
-                ProgressView("Preparing MKV…")
+                ProgressView("Preparing \(mediaKindLabel)…")
                     .controlSize(.large)
                     .foregroundStyle(.white)
             }
@@ -183,7 +183,7 @@ struct MKVPlayerView: View {
     private func errorOverlay(message: String) -> some View {
         VStack(spacing: 24) {
             ContentUnavailableView {
-                Label("MKV Playback Error", systemImage: "exclamationmark.triangle.fill")
+                Label("\(mediaKindLabel) Playback Error", systemImage: "exclamationmark.triangle.fill")
             } description: {
                 Text(message)
             }
@@ -556,6 +556,17 @@ struct MKVPlayerView: View {
         }
 
         return tabs
+    }
+
+    /// Human-readable media format label matching the active disc or MKV source.
+    private var mediaKindLabel: String {
+        if let discKind = viewModel.mediaSource.discDescriptor?.kind {
+            return discKind == .bluray ? "Blu-ray" : "DVD"
+        }
+        if viewModel.mediaSource.playbackID.sourceType == .disc {
+            return "Disc"
+        }
+        return "MKV"
     }
 
     /// Returns the scrubber position while dragging, otherwise the active playback timestamp.
