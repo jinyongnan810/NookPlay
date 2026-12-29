@@ -8,7 +8,7 @@
 import Foundation
 
 /// Persisted per-video audio and subtitle track choices for MKV playback.
-struct MKVTrackPreference: Codable, Equatable, Sendable {
+nonisolated struct MKVTrackPreference: Codable, Equatable, Sendable {
     /// Last selected FFmpeg audio stream ID for this video, if any.
     var audioTrackID: Int?
     /// Last selected FFmpeg subtitle stream ID for this video, if any.

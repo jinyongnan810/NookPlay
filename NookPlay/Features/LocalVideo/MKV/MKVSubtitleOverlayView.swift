@@ -135,7 +135,7 @@ struct MKVSubtitleOverlayView: View {
                     )
                 )
             }
-            return partial + segment
+            return Text("\(partial)\(segment)")
         }
     }
 
