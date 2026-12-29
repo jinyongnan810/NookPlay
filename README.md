@@ -1,6 +1,6 @@
 # NookPlay
 
-NookPlay is a visionOS video player built with SwiftUI, AVKit, RealityKit, and WebKit. It plays **local videos**, **web-hosted videos (including 180° SBS VR and WebKit immersive environments)**, and **DLNA/UPnP media server streams** through a shared playback pipeline with native 2D theater and stereoscopic 180° immersive modes.
+NookPlay is a visionOS video player built with SwiftUI, AVKit, RealityKit, and WebKit. It plays **local videos (including MKV via AetherEngine)**, **web-hosted videos (including 180° SBS VR and WebKit immersive environments)**, and **DLNA/UPnP media server streams** through a shared playback pipeline with native 2D theater and stereoscopic 180° immersive modes.
 
 ## Requirements
 
@@ -15,8 +15,8 @@ NookPlay is a visionOS video player built with SwiftUI, AVKit, RealityKit, and W
 
 ### App Shell & Scenes
 
-- **Top-level navigation (`NookPlay/ContentView.swift`):** Sidebar-adaptable `TabView` with three tabs — **Local**, **Web**, and **Server** — all available in release builds.
-- **Shared state (`NookPlay/App/AppModel.swift`):** `@Observable` `AppModel` coordinates the shared `AVPlayer` session, tab selection, Web navigation stack, last visited SPA URL, fallback web back stack, persisted theater seat preferences, and immersive space lifecycle.
+- **Top-level navigation (`NookPlay/ContentView.swift`):** Sidebar-adaptable `TabView` with four tabs — **Local**, **Web**, **Server**, and **About** — all available in release builds.
+- **Shared state (`NookPlay/App/AppModel.swift`):** `@Observable` `AppModel` coordinates both the shared `AVPlayer` session and the isolated `MKVPlayerViewModel` session, tab selection, Web navigation stack, last visited SPA URL, fallback web back stack, persisted theater seat preferences, and immersive space lifecycle.
 - **Scenes (`NookPlay/NookPlayApp.swift`):**
   - `main-window`: Primary browsing `WindowGroup` hosting `ContentView` and the fullscreen `PlayerView` cover.
   - `player-immersive-space`: `ImmersiveSpace` supporting `.mixed` (used for 180° SBS VR so real surroundings stay visible) and `.full` (used for the **Nook** flat-video theater), with upper limb visibility and persistent system overlays enabled.
@@ -25,15 +25,23 @@ NookPlay is a visionOS video player built with SwiftUI, AVKit, RealityKit, and W
   - `PlayableMediaSource` / `AnyPlayableMediaSource` unify local, web, and DLNA sources (carrying optional `requestHeaders`, security-scoped `accessSession`, and `playbackLifetime` cleanup tokens).
   - `PlaybackProgressStore` persists resume positions as JSON (`Application Support/NookPlay/resume-progress.json`). Progress is restored on open (unless within 10 s of completion), saved periodically every 10 s, on pause/disappear/scene changes, and cleared when playback finishes.
 
-### Local Video (`NookPlay/Features/LocalVideo/`)
+### Local Video & MKV Playback (`NookPlay/Features/LocalVideo/`)
 
-- **Files & iCloud Drive:** Opens general movie files (`UTType.movie`) via `.fileImporter` with session-scoped security-scoped access (`LocalVideoAccessManager` / `SecurityScopedAccess`).
+- **Files & iCloud Drive:** Opens general movie files (`UTType.movie`) and Matroska files (`.mkv` / `.mk3d`) via `.fileImporter` with session-scoped security-scoped access (`LocalVideoAccessManager` / `SecurityScopedAccess`).
 - **Photos Library:** Imports videos via `PhotosPicker` into a disposable temporary cache (`LocalPlaybackCache`), displays transfer progress with cancellation, and cleans up temporary files both when playback ends and on app launch.
-- **Automatic 180° SBS detection (`StereoVideoDetector`):** Inspects local videos before presentation using a 4-layer pipeline and launches directly into `.sideBySide180` or `.flat2D`:
+- **Automatic 180° SBS detection (`StereoVideoDetector`):** Inspects local non-MKV videos before presentation using a 4-layer pipeline and launches directly into `.sideBySide180` or `.flat2D`:
   1. CoreMedia format description extensions (`HalfEquirectangular`, `SideBySide`).
   2. MP4 container box scanning (`st3d`, `sv3d`, `equi`) without reading video payload bytes.
   3. Filename markers (`vr180`, `180sbs`, `sbs180`, `180lr`, `lr180`, `180x180`, `hsbs`, `fsbs`, etc.) paired with non-portrait aspect ratios.
   4. Sampled frame analysis comparing left/right luminance correlation and center-seam discontinuity.
+- **Isolated MKV playback (`NookPlay/Features/LocalVideo/MKV/`):** Routes `.mkv`/`.mk3d` local files and DLNA streams through **[AetherEngine](https://github.com/superuser404notfound/AetherEngine) `7.87.0`** (`LGPL-3.0 + App Store / DRM Exception`) while leaving all normal `AVPlayer`-playable videos untouched:
+  - **`.loopback` route (H.264 / HEVC / HDR / Dolby Vision, incl. bridged DTS / TrueHD / FLAC / PCM):** Feeds a real `AVPlayer` into `SystemVideoPlayer` so native **Nook** `DockingRegionComponent`, live light spill, **Position** tab, and **180° SBS VR** all work like MP4.
+  - **`.software` route (VC-1 / AV1 / VP9 / MPEG-2):** Renders via `AetherPlayerSurface` in the window or inside Nook (dismissing the main window, mounting floating playback/track/seat controls, and displaying subtle textured `Maple_Plywood` floor/ceiling light spill via `MKVTheaterSpillRenderer`).
+  - **Subtitles:** Supports plain text, styled rich text, and pixel-accurate PGS/DVD/DVB bitmap subtitles (`MKVSubtitleOverlayView`). On `.loopback`, text tracks use eager native WebVTT renditions while bitmap tracks use `markerOnly` + `AVPlayerViewController.contentOverlayView` (avoiding AetherEngine's 240 s Vision OCR stall).
+  - **Custom Audio tab (`MKVAudioTracksInfoView`):** Installed in `AVPlayerViewController.customInfoViewControllers` alongside **Position** with exact single-selection checkmarks, combined `language · title` headings, and codec/channel badges (`Atmos`, `DTS:X`, `7.1`, `5.1`, `2.0`).
+  - **Default-on & per-video preferences (`MKVTrackPreferencesStore`):** Subtitles default **on** globally (remembered in `UserDefaults`), and per-video audio/subtitle selections persist in `Application Support/NookPlay/mkv-track-preferences.json`.
+
+For full architectural details, see [docs/mkv-support.md](docs/mkv-support.md).
 
 ### Web Video & Web VR (`NookPlay/Features/WebVideo/`)
 
@@ -96,11 +104,15 @@ NookPlay/
 │   ├── Persistence/          # PlaybackProgressStore
 │   └── Playback/             # PlayableMediaSource
 ├── Features/
+│   ├── About/                # AboutView and bundled license text viewer
 │   ├── LocalVideo/           # Files & Photos import, LocalVideoAccessManager
+│   │   └── MKV/              # AetherEngine MKV player, subtitle overlay, Audio tab, track store, spill renderer
 │   ├── MediaServer/          # SSDP discovery, ContentDirectory browser, DLNA models
 │   ├── Player/               # SystemVideoPlayer, ImmersivePlayerView, Stereo*, TheaterSeatSettings
 │   └── WebVideo/             # WKWebView bridge, WebBrowser*, WebEntryView, WebHistoryStore, WebImmersiveEnvironmentView
 ├── Resources/
+│   ├── Licenses/             # Verbatim NookPlay and third-party license texts
+│   ├── maple_plywood_basecolor.png
 │   ├── Scene.reality
 │   └── StereoVideoMaterial.reality
 ├── ContentView.swift
@@ -111,7 +123,11 @@ NookPlayTests/
 RealityAssets/
 └── RealityKitContent.realitycomposerpro/
 docs/
+├── custom-environments.md
+├── mkv-support.md
 └── web-vr-support.md
+LICENSE
+THIRD_PARTY_LICENSES.md
 ```
 
 ## Development
@@ -129,4 +145,8 @@ docs/
 - **Local cross-launch reopening:** Security-scoped bookmark persistence on visionOS is not yet implemented, so local video access is session-scoped and resume entries are not yet surfaced as a playable Recent list in the UI.
 - **Minimum window sizing:** Window minimum-size constraints are deferred (see TODO in `NookPlay/NookPlayApp.swift`).
 - **DRM & web format limits:** FairPlay EME streams stay inside WebKit's native player; `.webm`, `.ogv`, and `.ogg` streams are excluded from native handoff.
-- **Unimplemented placeholders:** `NookPlay/Features/SMB/`, `NookPlay/Features/LocalVideo/MKV/`, and `Packages/NookPlayStreamProtocol/` currently contain no source files.
+- **Unimplemented placeholders:** `NookPlay/Features/SMB/` and `Packages/NookPlayStreamProtocol/` currently contain no source files.
+
+## Licensing
+
+NookPlay is licensed under the [MIT License](LICENSE). Third-party open-source components (including AetherEngine, FFmpegBuild, LibDovi, and Anime4K) and their exact pinned versions are documented in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) and viewable inside the app's **About** tab.
