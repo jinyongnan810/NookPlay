@@ -34,6 +34,8 @@ struct ImmersivePlayerView: View {
     private static let defaultDockCenter = SIMD3<Float>(0, 8, -22)
     /// Tight vertical clearance kept between the video edge and the floor/ceiling in meters.
     private static let screenGapMeters: Float = 0.12
+    /// Minimal clearance between a software-decoded MKV screen attachment and its spill planes.
+    private static let softwareScreenGapMeters: Float = 0.06
     /// Horizontal multiplier stretching the live diffuse spill to match the full video width.
     private static let spillWidthScale: Float = 1.35
     /// Depth multiplier extending the live diffuse spill further toward the viewer from `z = -22`.
@@ -966,11 +968,37 @@ struct ImmersivePlayerView: View {
     ) {
         let screenHeight = fittedScreenHeight(for: aspectRatio)
         let aspect = Float(max(aspectRatio ?? 16.0 / 9.0, 0.1))
-        let screenWidth = screenHeight * aspect
         let floorY = height.floorYMeters
         let targetZ = position.dockZMeters
-        let dockCenterY = floorY + Self.screenGapMeters + screenHeight / 2
-        let ceilingY = dockCenterY + screenHeight / 2 + Self.screenGapMeters
+
+        // Measure the real unscaled attachment bounds when available so software MKV screens
+        // fit tightly against the floor and ceiling regardless of visionOS attachment DPI.
+        let naturalWidthMeters: Float
+        let naturalHeightMeters: Float
+        if let softwareScreenEntity {
+            let localExtents = softwareScreenEntity.visualBounds(relativeTo: softwareScreenEntity).extents
+            let fallbackWidth = Float(Self.softwareScreenBaseWidthPoints) / Self.attachmentPointsPerMeter
+            naturalWidthMeters = localExtents.x > 0.1 ? localExtents.x : fallbackWidth
+            naturalHeightMeters = localExtents.y > 0.1 ? localExtents.y : (naturalWidthMeters / aspect)
+        } else {
+            naturalWidthMeters = Float(Self.softwareScreenBaseWidthPoints) / Self.attachmentPointsPerMeter
+            naturalHeightMeters = naturalWidthMeters / aspect
+        }
+
+        let softwareScaleFactor = min(
+            Self.dockingRegionWidthMeters / max(naturalWidthMeters, 0.001),
+            Self.dockingRegionHeightMeters / max(naturalHeightMeters, 0.001)
+        )
+        let effectiveScreenHeight = isSoftwareMKVInTheater
+            ? (naturalHeightMeters * softwareScaleFactor)
+            : screenHeight
+        let effectiveScreenWidth = isSoftwareMKVInTheater
+            ? (naturalWidthMeters * softwareScaleFactor)
+            : (screenHeight * aspect)
+        let effectiveGap = isSoftwareMKVInTheater ? Self.softwareScreenGapMeters : Self.screenGapMeters
+
+        let dockCenterY = floorY + effectiveGap + effectiveScreenHeight / 2
+        let ceilingY = dockCenterY + effectiveScreenHeight / 2 + effectiveGap
 
         let targetDockPosition = SIMD3<Float>(dockBaseCenter.x, dockCenterY, targetZ)
         let targetFloorPosition = SIMD3<Float>(dockBaseCenter.x, floorY, targetZ)
@@ -986,9 +1014,9 @@ struct ImmersivePlayerView: View {
             }
         }
 
-        // Size and position the software-decoded MKV screen attachment to match `Video_Dock`.
-        let naturalWidthMeters = Float(Self.softwareScreenBaseWidthPoints) / Self.attachmentPointsPerMeter
-        let scaleFactor = screenWidth / max(naturalWidthMeters, 0.001)
+        // Size and position the software-decoded MKV screen attachment tightly against floor and ceiling.
+        let scaleFactor = softwareScaleFactor
+        let screenWidth = effectiveScreenWidth
         if let softwareScreenEntity {
             let targetTransform = Transform(
                 scale: SIMD3<Float>(repeating: scaleFactor),
