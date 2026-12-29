@@ -124,10 +124,7 @@ extension DiscServerDiscovery: NetServiceBrowserDelegate {
         didFind service: NetService,
         moreComing _: Bool
     ) {
-        Task { @MainActor [weak self] in
-            guard let self else {
-                return
-            }
+        MainActor.assumeIsolated {
             service.delegate = self
             pendingServices.append(service)
             service.resolve(withTimeout: 5.0)
@@ -139,12 +136,8 @@ extension DiscServerDiscovery: NetServiceBrowserDelegate {
         didRemove service: NetService,
         moreComing _: Bool
     ) {
-        let name = service.name
-        Task { @MainActor [weak self] in
-            guard let self else {
-                return
-            }
-            endpointsByName.removeValue(forKey: name)
+        MainActor.assumeIsolated {
+            endpointsByName.removeValue(forKey: service.name)
             publishServers()
         }
     }
@@ -154,15 +147,12 @@ extension DiscServerDiscovery: NetServiceBrowserDelegate {
 
 extension DiscServerDiscovery: NetServiceDelegate {
     nonisolated func netServiceDidResolveAddress(_ sender: NetService) {
-        let name = sender.name
-        let port = sender.port
-        let hostName = sender.hostName?.trimmingCharacters(in: CharacterSet(charactersIn: "."))
-        let addresses = sender.addresses
+        MainActor.assumeIsolated {
+            let name = sender.name
+            let port = sender.port
+            let hostName = sender.hostName?.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            let addresses = sender.addresses
 
-        Task { @MainActor [weak self] in
-            guard let self else {
-                return
-            }
             pendingServices.removeAll { $0 === sender }
             guard port > 0,
                   let host = Self.preferredIPv4Address(from: addresses) ?? hostName,
@@ -182,8 +172,8 @@ extension DiscServerDiscovery: NetServiceDelegate {
     }
 
     nonisolated func netService(_ sender: NetService, didNotResolve _: [String: NSNumber]) {
-        Task { @MainActor [weak self] in
-            self?.pendingServices.removeAll { $0 === sender }
+        MainActor.assumeIsolated {
+            pendingServices.removeAll { $0 === sender }
         }
     }
 }
