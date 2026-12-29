@@ -34,6 +34,16 @@ enum StereoVideoDetector {
     private static let sampleEyeWidth = 64
     /// Height of each downscaled half-frame sampled for stereo-pair comparison.
     private static let sampleEyeHeight = 64
+    /// Maximum horizontal pixel shift tested to absorb stereo disparity in close-up frames.
+    private static let maxStereoDisparityShift = 3
+    /// Wider horizontal pixel shift allowed for `vr1d`-branded files with strong close-up disparity.
+    private static let maxVR1DDisparityShift = 8
+    /// Minimum left/right luminance correlation required to confirm a `vr1d`-branded SBS video.
+    private static let minimumVR1DCorrelation: Float = 0.65
+    /// Maximum number of bytes inspected inside an MP4 `ftyp` box for brand identifiers.
+    private static let maxFtypScanBytes = 256
+    /// Four-character MP4 brand written by VR180 encoders such as TMPGEnc.
+    private static let vr1dBrand = "vr1d"
 
     /// Container box types that may wrap video stereo/projection metadata atoms.
     private static let containerBoxTypes: Set<String> = [
@@ -75,9 +85,10 @@ enum StereoVideoDetector {
             return detected
         }
 
-        // Step 3: Scan MP4 container boxes (`st3d` / `sv3d`) without reading video payload bytes.
-        if url.isFileURL,
-           let detected = detectFromMP4Atoms(url: url, aspectRatio: aspectRatio)
+        // Step 3: Scan MP4 container boxes (`ftyp`, `st3d`, `sv3d`) without reading video payload bytes.
+        let mp4Scan = url.isFileURL ? scanMP4Metadata(url: url) : nil
+        if let mp4Scan,
+           let detected = detectFromMP4Metadata(mp4Scan, aspectRatio: aspectRatio)
         {
             logDetection("MP4 stereo atoms", mode: detected, url: url)
             return detected
@@ -93,9 +104,14 @@ enum StereoVideoDetector {
         // Step 5: Fall back to comparing left/right halves across a few downscaled frames.
         if let aspectRatio,
            broadSBSAspectRatioRange.contains(aspectRatio),
-           await matchesSideBySideFrames(asset: asset, aspectRatio: aspectRatio)
+           await matchesSideBySideFrames(
+               asset: asset,
+               aspectRatio: aspectRatio,
+               hasVR1DBrand: mp4Scan?.hasVR1DBrand ?? false
+           )
         {
-            logDetection("sampled frame similarity", mode: .sideBySide180, url: url)
+            let reason = (mp4Scan?.hasVR1DBrand ?? false) ? "vr1d brand + frame similarity" : "sampled frame similarity"
+            logDetection(reason, mode: .sideBySide180, url: url)
             return .sideBySide180
         }
 
@@ -146,8 +162,8 @@ enum StereoVideoDetector {
 
     // MARK: Layer 2 — MP4 Stereo & Projection Atoms
 
-    /// Scans local MP4 headers for `st3d` (left-right stereo) and `sv3d` (`equi` projection) boxes.
-    private static func detectFromMP4Atoms(url: URL, aspectRatio: CGFloat?) -> StereoProjectionMode? {
+    /// Scans local MP4 headers for `ftyp` brands, `st3d` stereo layout, and `sv3d` (`equi`) boxes.
+    private static func scanMP4Metadata(url: URL) -> MP4ScanState? {
         guard let fileHandle = try? FileHandle(forReadingFrom: url) else {
             return nil
         }
@@ -167,7 +183,14 @@ enum StereoVideoDetector {
             depth: 0,
             state: &state
         )
+        return state
+    }
 
+    /// Resolves a projection mode when explicit `st3d`/`equi` MP4 stereo atoms are present.
+    private static func detectFromMP4Metadata(
+        _ state: MP4ScanState,
+        aspectRatio: CGFloat?
+    ) -> StereoProjectionMode? {
         guard state.stereoMode == 2 else {
             return nil
         }
@@ -227,8 +250,16 @@ enum StereoVideoDetector {
             let payloadStart = offset + headerSize
             let boxEnd = offset + boxSize
 
-            if boxType == "st3d", payloadStart + 5 <= boxEnd,
-               let payload = readBytes(from: fileHandle, offset: payloadStart, count: 5)
+            if boxType == "ftyp", payloadStart + 4 <= boxEnd {
+                // Inspect the major brand and any compatible brands for the `vr1d` VR180 marker.
+                let brandBytesToRead = Int(min(boxEnd - payloadStart, UInt64(maxFtypScanBytes)))
+                if let payload = readBytes(from: fileHandle, offset: payloadStart, count: brandBytesToRead),
+                   containsVR1DBrand(in: payload)
+                {
+                    state.hasVR1DBrand = true
+                }
+            } else if boxType == "st3d", payloadStart + 5 <= boxEnd,
+                      let payload = readBytes(from: fileHandle, offset: payloadStart, count: 5)
             {
                 state.stereoMode = payload[4]
             } else if boxType == "equi", payloadStart + 20 <= boxEnd,
@@ -279,6 +310,24 @@ enum StereoVideoDetector {
             | UInt64(readUInt32BE(bytes, at: index + 4))
     }
 
+    /// Checks whether an `ftyp` payload lists `vr1d` as its major or compatible brand.
+    private static func containsVR1DBrand(in payload: [UInt8]) -> Bool {
+        if payload.count >= 4, String(decoding: payload[0 ..< 4], as: UTF8.self) == vr1dBrand {
+            return true
+        }
+
+        // Compatible brands begin after the 4-byte major brand and 4-byte minor version.
+        var brandOffset = 8
+        while brandOffset + 4 <= payload.count {
+            if String(decoding: payload[brandOffset ..< (brandOffset + 4)], as: UTF8.self) == vr1dBrand {
+                return true
+            }
+            brandOffset += 4
+        }
+
+        return false
+    }
+
     // MARK: Layer 3 — Filename Heuristics
 
     /// Detects explicit VR180 / SBS naming conventions when the video is not portrait-oriented.
@@ -315,7 +364,11 @@ enum StereoVideoDetector {
     // MARK: Layer 4 — Sampled Frame Analysis
 
     /// Samples up to three frames and checks for matching left/right stereo halves and a center seam.
-    private static func matchesSideBySideFrames(asset: AVAsset, aspectRatio: CGFloat) async -> Bool {
+    private static func matchesSideBySideFrames(
+        asset: AVAsset,
+        aspectRatio: CGFloat,
+        hasVR1DBrand: Bool
+    ) async -> Bool {
         guard let durationSeconds = try? await asset.load(.duration).seconds,
               durationSeconds.isFinite,
               durationSeconds > 0
@@ -331,6 +384,7 @@ enum StereoVideoDetector {
 
         let fractions = [0.15, 0.45, 0.75]
         let times = fractions.map { CMTime(seconds: max(durationSeconds * $0, 0), preferredTimescale: 600) }
+        let maxShift = hasVR1DBrand ? maxVR1DDisparityShift : maxStereoDisparityShift
 
         var validFrameCount = 0
         var matchingFrameCount = 0
@@ -342,7 +396,7 @@ enum StereoVideoDetector {
             }
 
             guard let (cgImage, _) = try? await generator.image(at: time),
-                  let metrics = computeFrameStereoMetrics(from: cgImage)
+                  let metrics = computeFrameStereoMetrics(from: cgImage, maxHorizontalShift: maxShift)
             else {
                 continue
             }
@@ -351,8 +405,9 @@ enum StereoVideoDetector {
             let matchesWithSeam = metrics.correlation >= minimumCorrelationWithSeam
                 && metrics.seamJumpRatio >= minimumSeamJumpRatio
             let matchesStrong2To1 = isNear2To1 && metrics.correlation >= minimumStrongCorrelation
+            let matchesVR1DBrand = hasVR1DBrand && metrics.correlation >= minimumVR1DCorrelation
 
-            if matchesWithSeam || matchesStrong2To1 {
+            if matchesWithSeam || matchesStrong2To1 || matchesVR1DBrand {
                 matchingFrameCount += 1
             }
         }
@@ -364,8 +419,11 @@ enum StereoVideoDetector {
         return validFrameCount == 1 ? matchingFrameCount == 1 : matchingFrameCount >= 2
     }
 
-    /// Computes left/right luminance correlation and center-seam discontinuity on a grayscale buffer.
-    private static func computeFrameStereoMetrics(from image: CGImage) -> FrameStereoMetrics? {
+    /// Computes best shifted left/right luminance correlation and center-seam discontinuity on a grayscale buffer.
+    private static func computeFrameStereoMetrics(
+        from image: CGImage,
+        maxHorizontalShift: Int
+    ) -> FrameStereoMetrics? {
         let width = sampleEyeWidth * 2
         let height = sampleEyeHeight
         var pixels = [UInt8](repeating: 0, count: width * height)
@@ -386,46 +444,32 @@ enum StereoVideoDetector {
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
 
         let halfWidth = sampleEyeWidth
-        let sampleCount = Float(halfWidth * height)
 
-        // Step 1: Accumulate means for left and right halves.
-        var leftSum: Float = 0
-        var rightSum: Float = 0
-        for row in 0 ..< height {
-            let rowStart = row * width
-            for col in 0 ..< halfWidth {
-                leftSum += Float(pixels[rowStart + col])
-                rightSum += Float(pixels[rowStart + halfWidth + col])
+        // Step 1: Find the best left/right correlation across small horizontal disparity shifts.
+        var bestCorrelation: Float?
+        for shift in -maxHorizontalShift ... maxHorizontalShift {
+            guard let correlation = computeHorizontalCorrelation(
+                pixels: pixels,
+                width: width,
+                height: height,
+                halfWidth: halfWidth,
+                horizontalShift: shift
+            ) else {
+                continue
+            }
+
+            if let currentBest = bestCorrelation {
+                bestCorrelation = max(currentBest, correlation)
+            } else {
+                bestCorrelation = correlation
             }
         }
 
-        let leftMean = leftSum / sampleCount
-        let rightMean = rightSum / sampleCount
-
-        // Step 2: Compute Pearson correlation between the left and right halves.
-        var covariance: Float = 0
-        var leftVar: Float = 0
-        var rightVar: Float = 0
-        for row in 0 ..< height {
-            let rowStart = row * width
-            for col in 0 ..< halfWidth {
-                let leftDelta = Float(pixels[rowStart + col]) - leftMean
-                let rightDelta = Float(pixels[rowStart + halfWidth + col]) - rightMean
-                covariance += leftDelta * rightDelta
-                leftVar += leftDelta * leftDelta
-                rightVar += rightDelta * rightDelta
-            }
-        }
-
-        let leftStd = (leftVar / sampleCount).squareRoot()
-        let rightStd = (rightVar / sampleCount).squareRoot()
-        guard leftStd >= minimumFrameContrast, rightStd >= minimumFrameContrast else {
+        guard let correlation = bestCorrelation else {
             return nil
         }
 
-        let correlation = covariance / (leftVar * rightVar).squareRoot()
-
-        // Step 3: Compare absolute pixel jumps across the center seam against neighboring columns.
+        // Step 2: Compare absolute pixel jumps across the center seam against neighboring columns.
         var seamDiff: Float = 0
         var interiorDiff: Float = 0
         var interiorColumnPairs = 0
@@ -447,6 +491,61 @@ enum StereoVideoDetector {
         let seamJumpRatio = meanInteriorDiff > 0.001 ? meanSeamDiff / meanInteriorDiff : 0
 
         return FrameStereoMetrics(correlation: correlation, seamJumpRatio: seamJumpRatio)
+    }
+
+    /// Computes Pearson luminance correlation between left and right halves shifted horizontally by `horizontalShift`.
+    private static func computeHorizontalCorrelation(
+        pixels: [UInt8],
+        width: Int,
+        height: Int,
+        halfWidth: Int,
+        horizontalShift: Int
+    ) -> Float? {
+        let startCol = max(0, -horizontalShift)
+        let endCol = min(halfWidth, halfWidth - horizontalShift)
+        let overlapWidth = endCol - startCol
+        guard overlapWidth > 0 else {
+            return nil
+        }
+
+        let sampleCount = Float(overlapWidth * height)
+
+        // Step 1: Accumulate means across the overlapping left and right columns.
+        var leftSum: Float = 0
+        var rightSum: Float = 0
+        for row in 0 ..< height {
+            let rowStart = row * width
+            for col in startCol ..< endCol {
+                leftSum += Float(pixels[rowStart + col])
+                rightSum += Float(pixels[rowStart + halfWidth + col + horizontalShift])
+            }
+        }
+
+        let leftMean = leftSum / sampleCount
+        let rightMean = rightSum / sampleCount
+
+        // Step 2: Compute covariance and variances to derive Pearson correlation.
+        var covariance: Float = 0
+        var leftVar: Float = 0
+        var rightVar: Float = 0
+        for row in 0 ..< height {
+            let rowStart = row * width
+            for col in startCol ..< endCol {
+                let leftDelta = Float(pixels[rowStart + col]) - leftMean
+                let rightDelta = Float(pixels[rowStart + halfWidth + col + horizontalShift]) - rightMean
+                covariance += leftDelta * rightDelta
+                leftVar += leftDelta * leftDelta
+                rightVar += rightDelta * rightDelta
+            }
+        }
+
+        let leftStd = (leftVar / sampleCount).squareRoot()
+        let rightStd = (rightVar / sampleCount).squareRoot()
+        guard leftStd >= minimumFrameContrast, rightStd >= minimumFrameContrast else {
+            return nil
+        }
+
+        return covariance / (leftVar * rightVar).squareRoot()
     }
 
     // MARK: Utilities
@@ -483,6 +582,8 @@ private struct MP4ScanState {
     var stereoMode: UInt8?
     /// Indicates whether an `equi` projection box spans roughly half the sphere (180°).
     var isHalfEquirectangular: Bool?
+    /// Indicates whether the `ftyp` header includes the `vr1d` VR180 brand identifier.
+    var hasVR1DBrand = false
     /// Guard counter preventing unbounded traversal on large or malformed files.
     var scannedBoxCount = 0
 }
