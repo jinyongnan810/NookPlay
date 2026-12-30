@@ -23,14 +23,14 @@ enum TheaterSeatPosition: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// Short display label shown in the system player panel.
-    var title: String {
+    var title: LocalizedStringResource {
         switch self {
         case .front:
-            "Front"
+            LocalizedStringResource("Front", comment: "Theater seat distance preset closest to the screen")
         case .middle:
-            "Middle"
+            LocalizedStringResource("Middle", comment: "Theater seat distance preset at the middle row")
         case .behind:
-            "Behind"
+            LocalizedStringResource("Behind", comment: "Theater seat distance preset farthest from the screen")
         }
     }
 
@@ -60,12 +60,12 @@ enum TheaterSeatHeight: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// Short display label shown in the system player panel.
-    var title: String {
+    var title: LocalizedStringResource {
         switch self {
         case .ground:
-            "Ground"
+            LocalizedStringResource("Ground", comment: "Theater seat height preset at floor level")
         case .balcony:
-            "Balcony"
+            LocalizedStringResource("Balcony", comment: "Theater seat height preset at elevated balcony level")
         }
     }
 
