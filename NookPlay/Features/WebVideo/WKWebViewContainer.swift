@@ -367,6 +367,54 @@ struct WKWebViewContainer: UIViewRepresentable {
             postStreamDetected(targetURL, headers, true, isLikelyVRVideo(null, targetURL), reason);
         }
 
+        function hlsPathname(rawURL) {
+            if (!rawURL || typeof rawURL !== 'string') {
+                return '';
+            }
+            try {
+                return (new URL(rawURL, window.location.href).pathname || '').toLowerCase();
+            } catch (e) {
+                return rawURL.toLowerCase();
+            }
+        }
+
+        function hlsBaseName(pathname) {
+            var lastSlash = pathname.lastIndexOf('/');
+            var filename = lastSlash === -1 ? pathname : pathname.slice(lastSlash + 1);
+            return filename.replace(/\.m3u8$/i, '');
+        }
+
+        function isAudioOrSidecarHLSURL(rawURL) {
+            var pathname = hlsPathname(rawURL);
+            if (!pathname) {
+                return false;
+            }
+            // Match dedicated sidecar directories such as `/audio/.../ts_audio_123.m3u8` and `/subtitles/...`.
+            if (/(?:^|\/)(?:audio|sub|subtitle|subtitles|caption|captions|text|iframe|i-frame)(?:\/|$)/i.test(pathname)) {
+                return true;
+            }
+            if (/(?:^|\/)audio_/i.test(pathname)) {
+                return true;
+            }
+            var baseName = hlsBaseName(pathname);
+            return /(?:^|[_\-.])(?:audio|subtitle|subtitles|caption|captions|iframe|i-frame)(?:[_\-.]|$)/i.test(baseName);
+        }
+
+        function isMediaVariantHLSURL(rawURL) {
+            if (isAudioOrSidecarHLSURL(rawURL)) {
+                return true;
+            }
+            var pathname = hlsPathname(rawURL);
+            if (!pathname) {
+                return false;
+            }
+            if (/(?:^|\/)video_/i.test(pathname)) {
+                return true;
+            }
+            var baseName = hlsBaseName(pathname);
+            return /(?:^|[_\-.])video[_-]/i.test(baseName);
+        }
+
         function isInterestingDebugURL(lower) {
             return lower.indexOf('.m3u8') !== -1 ||
                 lower.indexOf('.mpd') !== -1 ||
@@ -428,10 +476,16 @@ struct WKWebViewContainer: UIViewRepresentable {
                 return;
             }
 
-            lastAnyHLSURL = absoluteURL;
+            var isSidecarHLS = isAudioOrSidecarHLSURL(absoluteURL);
+            var isVariantHLS = isMediaVariantHLSURL(absoluteURL);
+
+            // Prevent audio/subtitle sidecars or video variants from overwriting a master HLS manifest.
+            if (!lastAnyHLSURL || !isVariantHLS || (!isSidecarHLS && isAudioOrSidecarHLSURL(lastAnyHLSURL))) {
+                lastAnyHLSURL = absoluteURL;
+            }
             var didMergeAnyHeaders = mergeHeaders(lastAnyHLSHeaders, headers);
 
-            if (lower.indexOf('/video_') === -1 && lower.indexOf('/audio_') === -1) {
+            if (!isVariantHLS) {
                 lastMasterHLSURL = absoluteURL;
                 mergeHeaders(lastMasterHLSHeaders, headers);
                 postStreamDetected(
